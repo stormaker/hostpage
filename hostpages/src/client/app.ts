@@ -281,8 +281,12 @@ function sitesScreen(): void {
       + "</tr></thead><tbody>" + results.map((site) =>
         '<tr><td><b class="name">' + html(site.name) + '</b><span class="address">' + html(siteRoot + site.slug)
         + "</span></td>" + (admin ? "<td>" + html(site.login) + "</td>" : "")
-        + "<td>" + status(site.state, siteStatuses) + '</td><td class="right"><button type="button" class="button compact" data-site-id="'
-        + html(site.id) + '">查看详情</button></td></tr>').join("") + "</tbody></table></div>";
+        + "<td>" + status(site.state, siteStatuses) + '</td><td class="right"><div class="row-actions">' + quickLinks(site)
+        + '<button type="button" class="button compact" data-site-id="' + html(site.id) + '">查看详情</button></div></td></tr>')
+        .join("") + "</tbody></table></div>";
+    for (const button of rows.querySelectorAll<HTMLButtonElement>("[data-copy-url]")) {
+      button.addEventListener("click", () => copyText(button.dataset.copyUrl ?? "", "链接已复制。"));
+    }
     for (const button of rows.querySelectorAll<HTMLButtonElement>("[data-site-id]")) {
       button.addEventListener("click", () => {
         const item = results.find((site) => String(site.id) === button.dataset.siteId);
@@ -293,6 +297,15 @@ function sitesScreen(): void {
   filter.addEventListener("input", paint);
   document.querySelector("#site-add")?.addEventListener("click", () => siteEditor());
   paint();
+}
+
+/** 已发布站点在列表中直接提供「打开」和「复制链接」。 */
+function quickLinks(site: Site): string {
+  const url = site.state === "live" ? safePath(site.url) : "";
+  if (!url) return "";
+  return '<a class="button compact" target="_blank" rel="noopener noreferrer" href="' + html(url) + '" aria-label="在新页面打开 '
+    + html(site.name) + '">打开</a><button type="button" class="button compact" data-copy-url="' + html(url)
+    + '" aria-label="复制 ' + html(site.name) + ' 的链接">复制链接</button>';
 }
 
 function fileFields(): string {
