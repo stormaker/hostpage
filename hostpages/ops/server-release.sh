@@ -154,7 +154,7 @@ probe_gateway() {
 probe_mes
 case "$action" in
     deploy)
-        [[ -f "$stage/server.mjs" && -f "$stage/static/index.html" && -f "$stage/static/share.html" ]]
+        [[ -f "$stage/server.mjs" && -f "$stage/unrar.wasm" && -f "$stage/static/index.html" && -f "$stage/static/share.html" ]]
         node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)' || {
             echo "HostPages requires Node.js 24 or newer at /usr/bin/node" >&2
             exit 1
@@ -178,8 +178,9 @@ case "$action" in
         install -d -o hostpages -g hostpages -m 0750 "$state"
         install -d -m 0700 /etc/hostpages "$root/backups"
         # TypeScript 版：单文件服务端包（含全部依赖）与前端静态资源，服务器上无需 npm install。
-        cp -- "$stage/server.mjs" "$release/"
+        cp -- "$stage/server.mjs" "$stage/unrar.wasm" "$release/"
         cp -a -- "$stage/static" "$release/"
+        chown -R root:root "$release"
         find "$release" -type d -exec chmod 0755 {} +
         find "$release" -type f -exec chmod 0644 {} +
         node --check "$release/server.mjs"

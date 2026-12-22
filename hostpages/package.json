@@ -17,14 +17,17 @@
     "@hono/node-server": "^2.1.13",
     "busboy": "^1.6.0",
     "hono": "^5.0.4",
+    "node-unrar-js": "^2.0.2",
     "pg": "^8.23.1",
-    "qrcode": "^1.5.4"
+    "qrcode": "^1.5.4",
+    "yauzl": "^3.4.0"
   },
   "devDependencies": {
     "@types/busboy": "^1.5.5",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",
+    "@types/yauzl": "^3.4.0",
     "esbuild": "^0.28.2",
     "typescript": "^7.1.2"
   }

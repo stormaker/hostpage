@@ -68,6 +68,15 @@ export const EXACT: Record<string, string> = {
   "目标路径已存在同名文件或文件夹": "A file or folder already exists at the target path.",
   "不能删除首页 index.html": "The home page index.html can't be deleted.",
   "存在重复的文件路径": "Duplicate file path.",
+  "请上传一个 zip 或 rar 压缩包": "Please upload a single zip or rar archive.",
+  "压缩包中没有可发布的网页文件": "The archive contains no publishable web files.",
+  "压缩包包含不安全的路径": "The archive contains an unsafe path.",
+  "压缩包内存在重复的文件路径": "The archive contains duplicate file paths.",
+  "压缩包已损坏或无法读取": "The archive is damaged or can't be read.",
+  "不支持加密的压缩包": "Password-protected archives aren't supported.",
+  "不支持分卷压缩包": "Multi-volume archives aren't supported.",
+  "解压后的内容超过 100 MiB": "The extracted content exceeds 100 MiB.",
+  "仅支持 zip 和 rar 压缩包": "Only zip and rar archives are supported.",
   "无法保存上传文件": "The uploaded file couldn't be saved.",
 };
 

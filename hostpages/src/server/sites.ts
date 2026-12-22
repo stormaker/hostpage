@@ -13,12 +13,14 @@ import { openPassword, passwordField, passwordFingerprint, passwordKey, sealPass
 import { PASSWORD_MAX } from "../shared/rules.ts";
 import { parseCookies, serializeCookie, type Identity } from "./session.ts";
 import { receiveUpload, syncDirectory, syncTree } from "./upload.ts";
+import { extractArchive } from "./archive.ts";
 
 const LEGACY_SLUG = /^[a-z0-9](?:[a-z0-9-]{1,46})[a-z0-9]$/;
 const SHORT_SLUG_GROUPS = ["abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789", "-_~"];
 const SHORT_SLUG_ALPHABET = SHORT_SLUG_GROUPS.join("");
 const SHORT_SLUG = /^[A-Za-z0-9_~-]{8}$/;
 export const RESERVED = new Set(["admin", "api", "assets", "health", "login", "oauth", "share", "static"]);
+const ARCHIVE_UPLOAD = ".upload-archive";
 const SUBRESOURCE_DESTS = new Set(["style", "script", "image", "audio", "video", "font", "track", "empty"]);
 
 interface SiteRow {
@@ -138,8 +140,12 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
         const upload = await receiveUpload(c.req.raw, root, {
           target(filename, fields) {
             const mode = fields.get("mode");
-            if (mode !== "html" && mode !== "folder") abort(422, "请选择 HTML 文件或静态项目文件夹");
+            if (mode !== "html" && mode !== "folder" && mode !== "archive") abort(422, "请选择 HTML 文件或静态项目文件夹");
             received += 1;
+            if (mode === "archive") {
+              if (received > 1 || ![".zip", ".rar"].includes(suffix(filename))) abort(422, "请上传一个 zip 或 rar 压缩包");
+              return [ARCHIVE_UPLOAD];
+            }
             if (mode === "html") {
               if (received > 1 || ![".htm", ".html"].includes(suffix(filename))) abort(422, "单文件发布仅支持一个 HTML 文件");
               return ["index.html"];
@@ -150,7 +156,20 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
           },
         });
         const mode = upload.fields.get("mode");
-        if (!upload.files.length || (mode !== "html" && mode !== "folder")) abort(422, "请选择 HTML 文件或静态项目文件夹");
+        if (!upload.files.length || (mode !== "html" && mode !== "folder" && mode !== "archive")) {
+          abort(422, "请选择 HTML 文件或静态项目文件夹");
+        }
+        let size = upload.total;
+        let skipped = 0;
+        if (mode === "archive") {
+          // 压缩包先落在版本目录下的隐藏文件中，解压到同一目录后删除（解压会跳过隐藏文件，不会冲突）。
+          const archive = path.join(root, ARCHIVE_UPLOAD);
+          const result = await extractArchive(archive, root, (parts) => Boolean(MIME[suffix(parts.at(-1)!)]));
+          fs.rmSync(archive);
+          if (!result.files) abort(422, "压缩包中没有可发布的网页文件");
+          size = result.total;
+          skipped = result.skipped;
+        }
         const index = path.join(root, "index.html");
         if (!fs.existsSync(index) || !fs.statSync(index).isFile() || fs.statSync(index).size === 0) {
           abort(422, "文件夹根目录必须有非空的 index.html");
@@ -175,7 +194,7 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
             const fresh = siteRecord(id!, actor, true);
             if (fresh.revision !== previous.revision || fresh.state === "suspended") abort(409, "网站状态已变更，请刷新后重试");
           }
-          db.run("INSERT INTO releases(site_id,version,size) VALUES(?,?,?)", id!, version, upload.total);
+          db.run("INSERT INTO releases(site_id,version,size) VALUES(?,?,?)", id!, version, size);
           if (previous) {
             db.run(`UPDATE sites SET version=?,state='live',revision=revision+1,updated_at=CURRENT_TIMESTAMP
                     WHERE id=?`, version, id!);
@@ -184,7 +203,7 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
           return actor;
         });
         committed = true;
-        return c.json({ site: siteView(siteRecord(id!, actor)) }, previous ? 200 : 201);
+        return c.json({ site: siteView(siteRecord(id!, actor)), skipped }, previous ? 200 : 201);
       } finally {
         if (!committed) fs.rmSync(root, { recursive: true, force: true });
       }

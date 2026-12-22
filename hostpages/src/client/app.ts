@@ -348,13 +348,17 @@ function quickLinks(site: Site): string {
 function fileFields(): string {
   return "<fieldset><legend>" + t("uploadMode") + '</legend><div class="actions">'
     + '<label class="check"><input name="mode" type="radio" value="html" checked> ' + t("htmlFile") + "</label>"
-    + '<label class="check"><input name="mode" type="radio" value="folder"> ' + t("projectFolder") + "</label></div></fieldset>"
+    + '<label class="check"><input name="mode" type="radio" value="folder"> ' + t("projectFolder") + "</label>"
+    + '<label class="check"><input name="mode" type="radio" value="archive"> ' + t("archiveMode") + "</label></div></fieldset>"
     + '<label class="field" data-file="html"><span>' + t("htmlFile") + "</span>"
     + '<input type="file" name="html_file" accept=".html,.htm,text/html" required>'
     + "<small>" + t("htmlFileHint") + "</small></label>"
     + '<label class="field" data-file="folder" hidden><span>' + t("projectFolder") + "</span>"
     + '<input type="file" name="folder" webkitdirectory multiple disabled>'
-    + "<small>" + t("folderHint") + "</small></label>";
+    + "<small>" + t("folderHint") + "</small></label>"
+    + '<label class="field" data-file="archive" hidden><span>' + t("archiveFile") + "</span>"
+    + '<input type="file" name="archive" accept=".zip,.rar,application/zip,application/x-rar-compressed,application/vnd.rar" disabled>'
+    + "<small>" + t("archiveHint") + "</small></label>";
 }
 
 function bindModeSwitch(form: HTMLFormElement): void {
@@ -431,7 +435,7 @@ function siteEditor(site?: Site): void {
   bindForm(form, async () => {
     const body = new FormData();
     const mode = (form.elements.namedItem("mode") as RadioNodeList).value;
-    const input = field(form, mode === "html" ? "html_file" : "folder");
+    const input = field(form, mode === "html" ? "html_file" : mode === "archive" ? "archive" : "folder");
     const files = Array.from(input.files ?? []);
     if (!files.length) throw new Error(t("chooseFiles"));
     if (!site) {
@@ -444,7 +448,7 @@ function siteEditor(site?: Site): void {
       body.append("password", password);
     }
     body.append("mode", mode);
-    if (mode === "html") {
+    if (mode === "html" || mode === "archive") {
       body.append("files", files[0]!, files[0]!.name);
     } else {
       const relativePaths = files.map((file) => file.webkitRelativePath.split("/").slice(1).join("/"));
@@ -459,8 +463,9 @@ function siteEditor(site?: Site): void {
     const navToken = navigation;
     try {
       const path = site ? "sites/" + encodeURIComponent(site.id) + "/publish" : "sites";
-      const result = await upload<{ site: Site }>(path, body, progress);
-      notice(t("sitePublished"));
+      const result = await upload<{ site: Site; skipped?: number }>(path, body, progress,
+        mode === "archive" ? t("unpacking") : t("uploadedPublishing"));
+      notice(result.skipped ? t("publishedSkipped", { count: result.skipped }) : t("sitePublished"));
       if (navToken === navigation && main().contains(form)) siteDetails(result.site);
     } finally {
       wrapper.hidden = true;

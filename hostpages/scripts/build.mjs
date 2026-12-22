@@ -5,6 +5,8 @@ import fs from "node:fs";
 fs.rmSync("dist", { recursive: true, force: true });
 fs.mkdirSync("dist/static", { recursive: true });
 for (const name of fs.readdirSync("static")) fs.copyFileSync(`static/${name}`, `dist/static/${name}`);
+// rar 解压所需的 WebAssembly，服务端从 server.mjs 同目录加载。
+fs.copyFileSync("node_modules/node-unrar-js/esm/js/unrar.wasm", "dist/unrar.wasm");
 
 await build({
   entryPoints: ["src/server/main.ts"],
@@ -14,7 +16,15 @@ await build({
   target: "node24",
   format: "esm",
   external: ["pg-native"],
-  banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" },
+  // ESM 产物中补齐 CommonJS 依赖会用到的 require、__filename 和 __dirname（node-unrar-js 依赖 __dirname）。
+  banner: {
+    js: "import { createRequire as __createRequire } from 'node:module';"
+      + " import { fileURLToPath as __fileURLToPath } from 'node:url';"
+      + " import { dirname as __pathDirname } from 'node:path';"
+      + " const require = __createRequire(import.meta.url);"
+      + " const __filename = __fileURLToPath(import.meta.url);"
+      + " const __dirname = __pathDirname(__filename);",
+  },
   legalComments: "none",
 });
 

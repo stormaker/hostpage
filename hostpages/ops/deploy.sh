@@ -31,11 +31,11 @@ trap cleanup EXIT
 if [[ "$action" == deploy ]]; then
     bundle=$(mktemp -d)
     trap 'rm -rf "$bundle"; cleanup' EXIT
-    cp "$app_dir/dist/server.mjs" "$bundle/"
+    cp "$app_dir/dist/server.mjs" "$app_dir/dist/unrar.wasm" "$bundle/"
     cp -R "$app_dir/dist/static" "$bundle/static"
     mkdir "$bundle/ops"
     cp "$ops_dir/hostpages.service" "$ops_dir/location.conf" "$ops_dir/server-release.sh" "$bundle/ops/"
-    (cd "$bundle" && COPYFILE_DISABLE=1 tar -czf - server.mjs static ops) |
+    (cd "$bundle" && COPYFILE_DISABLE=1 tar -czf - server.mjs unrar.wasm static ops) |
         ssh "${ssh_options[@]}" "$target" "tar -xzf - -C $stage"
     script=ops/server-release.sh
 else
