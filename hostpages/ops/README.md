@@ -28,10 +28,7 @@
 
     ./ops/deploy.sh rollback yihe-mes
 
-回滚会切换到上一个 TypeScript 版本，并恢复当时的 systemd 单元文件和网关片段。以下两种情况脚本会拒绝回滚：
-
-- 目标是已删除的 Python 版本；
-- 目标早于 20261221T084243Z-HmvLJLo5。
+回滚会切换到上一个 TypeScript 版本，并恢复当时的 systemd 单元文件和网关片段。目标是已删除的 Python 版本时，脚本会拒绝回滚。
 
 首个 TypeScript 版本 20261222T010733Z-TNYFg2sn 没有可回滚的前一版本。紧急情况下应修复后重新部署，或按下文从数据备份恢复。
 

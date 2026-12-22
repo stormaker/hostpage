@@ -208,10 +208,6 @@ case "$action" in
         backup="$root/backups/$(basename "$active")"
         [[ -f "$backup/previous" ]]
         previous=$(<"$backup/previous")
-        if [[ -n "$previous" && "$(basename "$previous")" < "20261221T084243Z-HmvLJLo5" ]]; then
-            echo "Refusing rollback to a release predating private site access" >&2
-            exit 1
-        fi
         if [[ -n "$previous" && ! -f "$previous/server.mjs" ]]; then
             echo "Refusing rollback to a removed Python release; redeploy a TypeScript release instead" >&2
             exit 1

@@ -53,7 +53,7 @@ OAuth2 适配器使用一个固定注册的 HostPages 客户端。授权码和�
     npm run check        # tsc 类型检查 + 构建 + 测试
     npm run build        # 生成 dist/server.mjs（单文件，含全部依赖）和 dist/static
 
-测试会替换 MES 身份查询和用户目录，覆盖 OAuth2 回调、PKCE、授权码重放拒绝、用户权限、私有站点、文件夹发布、二维码，以及网盘的密码、限流、可执行文件拦截、分享开关、管理员下架和 ZIP 下载。
+测试会替换 MES 身份查询和用户目录，覆盖 OAuth2 回调、PKCE、授权码重放拒绝、用户权限、站点公开访问与访问密码、文件夹发布、二维码，以及网盘的密码、限流、可执行文件拦截、分享开关、管理员下架和 ZIP 下载。
 
 本地运行：`cd dist && HOSTPAGES_DATA=/tmp/hp HOSTPAGES_ORIGIN=http://localhost:18746 node server.mjs`。会话 Cookie 带 Secure 属性，本地只能通过 localhost 访问。
 
