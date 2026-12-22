@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS drive_items (
     token TEXT NOT NULL UNIQUE, storage TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
     kind TEXT NOT NULL CHECK(kind IN ('file','folder')),
     size INTEGER NOT NULL CHECK(size BETWEEN 0 AND 104857600), files INTEGER NOT NULL CHECK(files > 0),
-    password_hash TEXT, shared INTEGER NOT NULL CHECK(shared IN (0,1)),
+    password_hash TEXT, password_secret TEXT, shared INTEGER NOT NULL CHECK(shared IN (0,1)),
     state TEXT NOT NULL CHECK(state IN ('active','suspended')), revision INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -72,6 +72,13 @@ export class Database {
     this.raw.exec("PRAGMA journal_mode=WAL");
     this.raw.exec("PRAGMA foreign_keys=ON");
     this.raw.exec(SCHEMA);
+    this.migrate();
+  }
+
+  /** 为已存在的旧表补列。 */
+  private migrate(): void {
+    const columns = new Set(this.all<{ name: string }>("PRAGMA table_info(drive_items)").map((row) => row.name));
+    if (!columns.has("password_secret")) this.raw.exec("ALTER TABLE drive_items ADD COLUMN password_secret TEXT");
   }
 
   get<T = Row>(sql: string, ...params: Params): T | undefined {

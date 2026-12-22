@@ -38,6 +38,7 @@ test("password-protected file share: lock, unlock, download and range", async ()
   const item = (await json(created)).item;
   assert.equal(item.kind, "file");
   assert.equal(item.protected, true);
+  assert.equal(item.password, "abcd1234");
   assert.equal(item.shared, true);
   assert.match(item.url, /^https:\/\/mes\.yhrepeat\.com\/link\/_share\/[A-Za-z0-9_-]{12}$/);
   const token = tokenOf(item);
@@ -74,11 +75,25 @@ test("password-protected file share: lock, unlock, download and range", async ()
   // 修改密码后，已验证的访客需要重新输入。
   assert.equal((await h.publisher.change("PATCH", `drive/${item.id}`, { json: { password: "new-pass" } })).status, 200);
   assert.equal((await json(await visitor.get(`/link/_api/share/${token}`))).share.locked, true);
+  // 所有者和管理员可以查看当前密码（加密保存，数据库中无明文）；访客接口不返回密码。
+  const listed = (await json(await h.publisher.get("/link/_api/drive"))).items[0];
+  assert.equal(listed.password, "new-pass");
+  assert.equal((await json(await h.admin.get("/link/_api/drive"))).items[0].password, "new-pass");
+  assert.equal(JSON.stringify(await json(await h.client().get(`/link/_api/share/${token}`))).includes("new-pass"), false);
+  const stored = h.services.db.get<{ password_hash: string; password_secret: string }>(
+    "SELECT password_hash,password_secret FROM drive_items WHERE id=?", item.id)!;
+  assert.equal(`${stored.password_hash}${stored.password_secret}`.includes("new-pass"), false);
+  // 升级前只有哈希的旧数据：仍受密码保护，但无法查看明文。
+  h.services.db.run("UPDATE drive_items SET password_secret=NULL WHERE id=?", item.id);
+  const legacy = (await json(await h.publisher.get("/link/_api/drive"))).items[0];
+  assert.equal(legacy.protected, true);
+  assert.equal(legacy.password, null);
   // 所有者免密。
   assert.equal((await json(await h.publisher.get(`/link/_api/share/${token}`))).share.locked, false);
   // 取消密码后公开。
   assert.equal((await h.publisher.change("PATCH", `drive/${item.id}`, { json: { password: null } })).status, 200);
   assert.equal((await json(await h.client().get(`/link/_api/share/${token}`))).share.locked, false);
+  assert.equal((await json(await h.publisher.get("/link/_api/drive"))).items[0].password, null);
 });
 
 test("unlock attempts are rate limited per client", async () => {

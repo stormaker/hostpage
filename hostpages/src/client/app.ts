@@ -36,6 +36,8 @@ interface DriveItem {
   state: "active" | "suspended";
   shared: boolean;
   protected: boolean;
+  /** 访问密码明文，仅所有者和管理员可见；未设置或旧数据无法还原时为 null。 */
+  password: string | null;
   created_at: string;
   updated_at: string;
   url: string;
@@ -529,6 +531,25 @@ function shareLabel(item: DriveItem): string {
   return "已分享" + (item.protected ? '<span class="badge">有密码</span>' : '<span class="badge">公开链接</span>');
 }
 
+function shareText(item: DriveItem, password = item.password): string {
+  const url = safePath(item.url, "/link/_share/");
+  return password ? "链接：" + url + "\n访问密码：" + password : url;
+}
+
+function copyShare(item: DriveItem, password = item.password): void {
+  copyText(shareText(item, password), password ? "链接和密码已复制。"
+    : item.protected ? "链接已复制。该密码设置于升级前无法查看，请重新设置密码后再复制。" : "链接已复制。");
+}
+
+/** 分享可访问时，列表中直接提供「打开分享页」和「复制链接（和密码）」。 */
+function driveQuickLinks(item: DriveItem): string {
+  const url = item.shared && item.state === "active" ? safePath(item.url, "/link/_share/") : "";
+  if (!url) return "";
+  return '<a class="button compact" target="_blank" rel="noopener noreferrer" href="' + html(url) + '" aria-label="打开 '
+    + html(item.name) + ' 的分享页">打开分享页</a><button type="button" class="button compact" data-copy-share="' + html(item.id)
+    + '">' + (item.password ? "复制链接和密码" : "复制链接") + "</button>";
+}
+
 function driveScreen(): void {
   const user = me();
   const admin = user.role === "admin";
@@ -554,8 +575,15 @@ function driveScreen(): void {
         '<tr><td><b class="name">' + html(item.name) + '</b><span class="address">'
         + html((item.kind === "folder" ? "文件夹 · " + item.files + " 个文件 · " : "文件 · ") + bytes(item.size)) + "</span></td>"
         + (admin ? "<td>" + html(item.login) + "</td>" : "") + "<td>" + shareLabel(item) + "</td>"
-        + "<td>" + status(item.state, driveStatuses) + '</td><td class="right"><button type="button" class="button compact" data-drive-id="'
-        + html(item.id) + '">查看详情</button></td></tr>').join("") + "</tbody></table></div>";
+        + "<td>" + status(item.state, driveStatuses) + '</td><td class="right"><div class="row-actions">' + driveQuickLinks(item)
+        + '<button type="button" class="button compact" data-drive-id="' + html(item.id) + '">查看详情</button></div></td></tr>')
+        .join("") + "</tbody></table></div>";
+    for (const button of rows.querySelectorAll<HTMLButtonElement>("[data-copy-share]")) {
+      button.addEventListener("click", () => {
+        const item = results.find((entry) => String(entry.id) === button.dataset.copyShare);
+        if (item) copyShare(item);
+      });
+    }
     for (const button of rows.querySelectorAll<HTMLButtonElement>("[data-drive-id]")) {
       button.addEventListener("click", () => {
         const item = results.find((entry) => String(entry.id) === button.dataset.driveId);
@@ -676,8 +704,9 @@ function driveEditor(): void {
   });
 }
 
-/** knownPassword 仅在刚设置密码后存在于内存，用于「复制链接和密码」。 */
-function driveDetails(item: DriveItem, knownPassword?: string): void {
+/** 访问密码来自服务端的加密副本（item.password）；justSet 用于刚设置后的即时显示。 */
+function driveDetails(item: DriveItem, justSet?: string): void {
+  const knownPassword = item.password ?? justSet;
   const user = me();
   const admin = user.role === "admin";
   const owner = user.id === item.owner_id && user.can_publish;
@@ -699,7 +728,8 @@ function driveDetails(item: DriveItem, knownPassword?: string): void {
   const shareBody = reachable
     ? '<div class="share-layout">' + (qrUrl ? '<img class="qr-image" alt="分享二维码" src="' + html(qrUrl) + '">' : "")
       + '<div class="link-box"><code>' + html(url) + "</code>"
-      + (knownPassword ? '<p>访问密码：<code id="known-password"></code></p>' : "")
+      + (knownPassword ? '<p>访问密码：<code id="known-password"></code></p>'
+        : item.protected ? '<p class="muted">该访问密码设置于升级前，无法查看。重新设置后即可查看和复制。</p>' : "")
       + '<div class="actions"><a target="_blank" rel="noopener noreferrer" class="button compact" href="' + html(url) + '">打开分享页</a>'
       + '<button type="button" class="button compact" data-drive-action="copy">复制链接</button>'
       + (knownPassword ? '<button type="button" class="button compact" data-drive-action="copy-with-password">复制链接和密码</button>' : "")
@@ -739,7 +769,7 @@ function driveAction(item: DriveItem, action: string, knownPassword?: string): v
       copyText(url, "链接已复制。");
       return;
     case "copy-with-password":
-      copyText("链接：" + url + "\n访问密码：" + (knownPassword ?? ""), "链接和密码已复制。");
+      copyShare(item, knownPassword);
       return;
     case "rename":
       openDialog("修改名称", '<label class="field"><span>名称</span><input name="name" maxlength="100" required value="'

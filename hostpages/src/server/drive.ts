@@ -2,7 +2,7 @@
  * 网盘模式：上传非可执行文件或文件夹，可设置访问密码，生成分享链接。
  * 持有链接即可打开分享；设置了密码的需先验证。所有者和管理员免密。
  */
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { PassThrough, Readable } from "node:stream";
@@ -38,6 +38,7 @@ interface DriveRow {
   size: number;
   files: number;
   password_hash: string | null;
+  password_secret: string | null;
   shared: number;
   state: "active" | "suspended";
   revision: number;
@@ -66,6 +67,33 @@ export function verifyPassword(stored: string, password: string): boolean {
   return timingSafeEqual(actual, expected);
 }
 
+/**
+ * 访问密码的可解密副本（AES-256-GCM），仅用于所有者和管理员在管理台查看、复制。
+ * 访客验证始终只比对 scrypt 哈希。
+ */
+export function passwordKey(secretKey: string): Buffer {
+  return createHmac("sha256", secretKey).update("hostpages-drive-password-v1").digest();
+}
+
+export function sealPassword(key: Buffer, password: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const data = Buffer.concat([cipher.update(password, "utf8"), cipher.final()]);
+  return ["v1", iv.toString("base64url"), cipher.getAuthTag().toString("base64url"), data.toString("base64url")].join(".");
+}
+
+export function openPassword(key: Buffer, sealed: string | null): string | null {
+  const [version, iv, tag, data] = (sealed ?? "").split(".");
+  if (version !== "v1" || !iv || !tag || data === undefined) return null;
+  try {
+    const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64url"));
+    decipher.setAuthTag(Buffer.from(tag, "base64url"));
+    return Buffer.concat([decipher.update(Buffer.from(data, "base64url")), decipher.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
+}
+
 function passwordField(value: unknown): string {
   if (typeof value !== "string" || value !== value.trim() || [...value].length < PASSWORD_MIN || [...value].length > PASSWORD_MAX) {
     abort(422, `访问密码需为 ${PASSWORD_MIN}–${PASSWORD_MAX} 位，且首尾不能有空格`);
@@ -76,12 +104,15 @@ function passwordField(value: unknown): string {
 export function registerDrive(app: Hono<AppEnv>, services: Services): void {
   const { db, config } = services;
   const driveRoot = path.join(config.data, "drive");
+  const sealKey = passwordKey(config.secretKey);
 
   function itemView(row: DriveRow) {
     return {
       id: row.id, owner_id: row.owner_id, login: row.login, name: row.name, kind: row.kind, size: row.size,
       files: row.files, state: row.state, created_at: row.created_at, updated_at: row.updated_at,
       shared: Boolean(row.shared), protected: Boolean(row.password_hash),
+      // 仅返回给所有者和管理员（管理接口均已按此过滤）。旧数据只有哈希时为 null。
+      password: row.password_hash ? openPassword(sealKey, row.password_secret) : null,
       url: `${config.origin}/link/_share/${row.token}`, qr_url: `/link/_api/drive/${row.id}/qr.png`,
     };
   }
@@ -155,14 +186,15 @@ export function registerDrive(app: Hono<AppEnv>, services: Services): void {
         if (shared !== "0" && shared !== "1") abort(422, "分享设置有误");
         const password = fields.get("password") ?? "";
         const passwordHash = password ? passwordField(password) : null;
+        const passwordSecret = password ? sealPassword(sealKey, password) : null;
         const name = textField(fields.get("name"), 100, "名称");
         syncTree(root);
         syncDirectory(driveRoot);
         const { itemId, actor } = db.write(() => {
           const actor = requireUser(c, services, { publish: true });
-          const itemId = db.run(`INSERT INTO drive_items(owner_id,token,storage,name,kind,size,files,password_hash,shared,state)
-            VALUES(?,?,?,?,?,?,?,?,?,'active')`, actor.id, newToken(), storage, name, mode, total, files.length,
-          passwordHash, Number(shared)).lastId;
+          const itemId = db.run(`INSERT INTO drive_items(owner_id,token,storage,name,kind,size,files,password_hash,
+            password_secret,shared,state) VALUES(?,?,?,?,?,?,?,?,?,?,'active')`, actor.id, newToken(), storage, name, mode,
+          total, files.length, passwordHash, passwordSecret, Number(shared)).lastId;
           audit(db, c.get("session"), "drive_upload", itemId);
           return { itemId, actor };
         });
@@ -179,6 +211,7 @@ export function registerDrive(app: Hono<AppEnv>, services: Services): void {
     const body = await jsonFields(c.req.raw);
     // scrypt 较慢，放在事务外计算。
     const newHash = "password" in body && body.password ? passwordField(body.password) : null;
+    const newSecret = newHash ? sealPassword(sealKey, body.password as string) : null;
     const user = db.write(() => {
       const user = requireUser(c, services, { publish: true });
       const row = itemRecord(itemId, user, true);
@@ -187,9 +220,10 @@ export function registerDrive(app: Hono<AppEnv>, services: Services): void {
       const shared = body.shared ?? Boolean(row.shared);
       if (typeof shared !== "boolean") abort(422, "分享设置有误");
       const passwordHash = "password" in body ? newHash : row.password_hash;
+      const passwordSecret = "password" in body ? newSecret : row.password_secret;
       const bump = Number(shared !== Boolean(row.shared) || "password" in body);
-      db.run(`UPDATE drive_items SET name=?,shared=?,password_hash=?,revision=revision+?,updated_at=CURRENT_TIMESTAMP
-        WHERE id=?`, name, Number(shared), passwordHash, bump, itemId);
+      db.run(`UPDATE drive_items SET name=?,shared=?,password_hash=?,password_secret=?,revision=revision+?,
+        updated_at=CURRENT_TIMESTAMP WHERE id=?`, name, Number(shared), passwordHash, passwordSecret, bump, itemId);
       audit(db, c.get("session"), "drive_update", itemId);
       return user;
     });
