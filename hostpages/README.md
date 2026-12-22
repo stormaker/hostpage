@@ -32,6 +32,10 @@ OAuth2 适配器使用一个固定注册的 HostPages 客户端。授权码和�
 - 文件夹支持逐个下载和打包下载（ZIP）。下载一律以附件形式返回 application/octet-stream，浏览器不会直接渲染或执行。
 - 管理员可以下架或删除任意网盘内容。下架后分享立即失效，所有者无法修改或删除。
 
+## 对外页面的中英双语
+
+网盘分享页（/link/_share/…）和网站访问密码页支持中文和英文，右上角的地球图标用于切换。默认跟随访客的浏览器语言（中文浏览器显示中文，其余显示英文）；手动切换后，选择保存在浏览器的 localStorage 里（hostpages-lang），两个页面共用。对外接口的错误附带 code 字段（share_not_found、site_not_found、password_required、password_incorrect、too_many_attempts、file_not_found），页面按当前语言显示对应提示。文件名、分享名称和网页内容按原样显示，不翻译。文案位于 src/client/i18n.ts、share.ts 和 siteLock.ts。管理台目前仅有中文。
+
 ## 运行约束
 
 - 由单个 Node 进程处理请求（hostpages.service，监听 127.0.0.1:18746）。上传以流式写盘，不会整体读入内存。

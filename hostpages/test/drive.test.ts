@@ -52,7 +52,11 @@ test("password-protected file share: lock, unlock, download and range", async ()
   assert.equal(info.share.locked, true);
   assert.equal(info.entries, null);
   assert.equal((await visitor.get(`/link/_api/share/${token}/file`, { query: { path: "报告.pdf" } })).status, 403);
-  assert.equal((await unlock(visitor, token, "wrong-pass")).status, 403);
+  const wrong = await unlock(visitor, token, "wrong-pass");
+  assert.equal(wrong.status, 403);
+  assert.equal((await json(wrong)).code, "password_incorrect");
+  const lockedFile = await visitor.get(`/link/_api/share/${token}/file`, { query: { path: "报告.pdf" } });
+  assert.equal((await json(lockedFile)).code, "password_required");
   assert.equal((await unlock(visitor, token, "abcd1234")).status, 200);
   const opened = await json(await visitor.get(`/link/_api/share/${token}`));
   assert.equal(opened.share.locked, false);
@@ -218,5 +222,7 @@ test("share tokens are validated and the share page is not a site route", async 
   assert.equal((await h.client().get("/link/_api/share/..%2F..%2Fx")).status, 404);
   const unknown = await h.client().get("/link/_api/share/AAAAAAAAAAAA");
   assert.equal(unknown.status, 404);
-  assert.equal((await json(unknown)).error, "分享不存在或已取消");
+  const body = await json(unknown);
+  assert.equal(body.error, "分享不存在或已取消");
+  assert.equal(body.code, "share_not_found");
 });

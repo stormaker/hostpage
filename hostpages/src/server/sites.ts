@@ -267,7 +267,7 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
   function siteAccess(c: Ctx, slug: string, subresource = false): { row: LiveSite; access: SiteAccess } {
     const row = db.get<LiveSite>(
       "SELECT id,name,version,owner_id,password_hash FROM sites WHERE slug=? AND state='live'", slug);
-    if (!row) abort(404);
+    if (!row) abort(404, "网页不存在或已下线", "site_not_found");
     const session = c.get("session");
     const manager = (user: User | null) => !!user && (user.role === "admin" || user.id === row.owner_id);
     if (manager(currentUser(db, session.data))) return { row, access: "manager" };
@@ -354,7 +354,7 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
       const counts = db.get<{ mine: number; total: number }>(`SELECT COALESCE(SUM(client=?),0) mine, COUNT(*) total
         FROM site_failures WHERE site_id=? AND created >= ?`, client, row.id, since)!;
       if (counts.mine >= FAILURES_PER_CLIENT || counts.total >= FAILURES_PER_SITE) {
-        abort(429, "密码错误次数过多，请 10 分钟后再试");
+        abort(429, "密码错误次数过多，请 10 分钟后再试", "too_many_attempts");
       }
     });
     const correct = typeof password === "string" && [...password].length <= PASSWORD_MAX
@@ -364,7 +364,7 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
         db.run("INSERT INTO site_failures(site_id,client) VALUES(?,?)", row.id, client);
         audit(db, c.get("session"), "site_unlock_failed", row.id);
       });
-      abort(403, "访问密码不正确");
+      abort(403, "访问密码不正确", "password_incorrect");
     }
     const session = c.get("session");
     const remembered = Object.entries(session.data.sites ?? {}).filter(([key]) => key !== slug).slice(-(REMEMBERED_SITES - 1));

@@ -8,14 +8,17 @@ export const STATUS_TEXT: Record<number, string> = {
 
 export class HttpError extends Error {
   readonly status: number;
-  constructor(status: number, message?: string) {
+  /** 机器可读的错误代码，供对外页面按语言显示提示。 */
+  readonly code?: string;
+  constructor(status: number, message?: string, code?: string) {
     super(message ?? STATUS_TEXT[status] ?? "Error");
     this.status = status;
+    this.code = code;
   }
 }
 
-export function abort(status: number, message?: string): never {
-  throw new HttpError(status, message);
+export function abort(status: number, message?: string, code?: string): never {
+  throw new HttpError(status, message, code);
 }
 
 export type JsonObject = Record<string, unknown>;

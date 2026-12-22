@@ -47,7 +47,9 @@ export function createApp(options: AppOptions = {}): { app: Hono<AppEnv>; servic
   const app = new Hono<AppEnv>();
 
   function errorResponse(c: Ctx, error: HttpError): Response {
-    if (c.req.path.startsWith("/link/_api/")) return c.json({ error: error.message }, error.status as 400);
+    if (c.req.path.startsWith("/link/_api/")) {
+      return c.json(error.code ? { error: error.message, code: error.code } : { error: error.message }, error.status as 400);
+    }
     if (error.status === 401 && c.req.header("Sec-Fetch-Mode") === "navigate") return c.redirect("/link/", 302);
     return c.text(`${error.status} ${STATUS_TEXT[error.status] ?? "Error"}`, error.status as 400);
   }

@@ -172,7 +172,10 @@ test("password-protected site: lock page, unlock, asset grant, change and clear"
   const unlock = (password: string, client = visitor) => client.change("POST", "site-access/secret-site", {
     json: { password }, headers: { "X-Real-IP": "203.0.113.7" },
   });
-  assert.equal((await unlock("wrong-pass")).status, 403);
+  const wrong = await unlock("wrong-pass");
+  assert.equal(wrong.status, 403);
+  assert.equal((await json(wrong)).code, "password_incorrect");
+  assert.equal((await json(await visitor.get("/link/_api/site-access/no-such-site"))).code, "site_not_found");
   assert.equal((await unlock("pass-1234")).status, 200);
   const page = await visitor.get("/link/secret-site/");
   assert.equal(page.status, 200);
@@ -220,7 +223,9 @@ test("site unlock attempts are rate limited per client", async () => {
     json: { password }, headers: { "X-Real-IP": "198.51.100.4" },
   });
   for (let index = 0; index < 10; index += 1) assert.equal((await attempt("bad-" + index)).status, 403);
-  assert.equal((await attempt("right-pass")).status, 429);
+  const limited = await attempt("right-pass");
+  assert.equal(limited.status, 429);
+  assert.equal((await json(limited)).code, "too_many_attempts");
 });
 
 test("logout and revocation remove owner bypass on protected sites", async () => {

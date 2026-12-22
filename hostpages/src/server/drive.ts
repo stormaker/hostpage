@@ -226,20 +226,20 @@ export function registerDrive(app: Hono<AppEnv>, services: Services): void {
   // ---- 分享访问 ----
 
   function shareAccess(c: Ctx, token: string): { row: DriveRow; locked: boolean; manager: boolean } {
-    if (!SHARE_TOKEN.test(token)) abort(404, "分享不存在或已取消");
+    if (!SHARE_TOKEN.test(token)) abort(404, "分享不存在或已取消", "share_not_found");
     const row = db.get<DriveRow>("SELECT d.*,u.login FROM drive_items d JOIN users u ON d.owner_id=u.id WHERE d.token=?", token);
     const session = c.get("session");
     const user = currentUser(db, session.data);
     const admin = user?.role === "admin";
     const manager = admin || (!!user && !!row && user.id === row.owner_id);
-    if (!row || (row.state !== "active" && !admin) || (!row.shared && !manager)) abort(404, "分享不存在或已取消");
+    if (!row || (row.state !== "active" && !admin) || (!row.shared && !manager)) abort(404, "分享不存在或已取消", "share_not_found");
     const locked = Boolean(row.password_hash) && !manager && session.data.shares?.[token] !== row.revision;
     return { row, locked, manager };
   }
 
   function unlocked(c: Ctx, token: string): DriveRow {
     const { row, locked } = shareAccess(c, token);
-    if (locked) abort(403, "请先输入访问密码");
+    if (locked) abort(403, "请先输入访问密码", "password_required");
     return row;
   }
 
@@ -273,7 +273,7 @@ export function registerDrive(app: Hono<AppEnv>, services: Services): void {
       const counts = db.get<{ mine: number; total: number }>(`SELECT COALESCE(SUM(client=?),0) mine, COUNT(*) total
         FROM share_failures WHERE drive_id=? AND created >= ?`, client, row.id, since)!;
       if (counts.mine >= FAILURES_PER_CLIENT || counts.total >= FAILURES_PER_SHARE) {
-        abort(429, "密码错误次数过多，请 10 分钟后再试");
+        abort(429, "密码错误次数过多，请 10 分钟后再试", "too_many_attempts");
       }
     });
     const correct = typeof password === "string" && [...password].length <= PASSWORD_MAX
@@ -283,7 +283,7 @@ export function registerDrive(app: Hono<AppEnv>, services: Services): void {
         db.run("INSERT INTO share_failures(drive_id,client) VALUES(?,?)", row.id, client);
         audit(db, c.get("session"), "share_unlock_failed", row.id);
       });
-      abort(403, "访问密码不正确");
+      abort(403, "访问密码不正确", "password_incorrect");
     }
     const session = c.get("session");
     const remembered = Object.entries(session.data.shares ?? {}).filter(([key]) => key !== token)
@@ -296,7 +296,7 @@ export function registerDrive(app: Hono<AppEnv>, services: Services): void {
     const row = unlocked(c, c.req.param("token"));
     const parts = safeParts(c.req.query("path"));
     const file = parts ? path.join(driveRoot, row.storage, ...parts) : null;
-    if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) abort(404, "文件不存在");
+    if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) abort(404, "文件不存在", "file_not_found");
     if (c.req.method === "GET" && !c.req.header("Range")) {
       db.write(() => audit(db, c.get("session"), "share_download", row.id));
     }
