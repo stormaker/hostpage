@@ -1,0 +1,38 @@
+# HostPages 生产发布记录
+
+2026-12-10 · 壹禾MES · 版本 20261210T050952Z-oDPY8aGA
+
+## 部署结果
+
+- 控制台 https://mes.yhrepeat.com/link/，公网规范站点路径 /link/{slug}/，无尾斜杠时跳转至规范路径。
+- hostpages.service 已启动并启用自启动，监听 127.0.0.1:18746。版本位于 /opt/hostpages，状态位于 /var/lib/hostpages。Nginx 仅加 /link 相关位置。
+- 第一次 Nginx 重载后探针打到旧工作进程，收到 404，发布自动回滚。加入有界重试后重新发布成功。重新验证 Nginx 配置语法通过。
+
+## 验证证据
+
+| 范围 | 实际结果 |
+| --- | --- |
+| 生产公网 | 控制台和健康检查 200，匿名站点管理 401，未知公开站点 404，OAuth 起点 302 |
+| MES 回归 | 桌面首页、移动端入口及 API 健康检查均 200 |
+| 生产浏览器 | 打开控制台、进入壹禾MES 授权页，正常提示尚未登录 MES。该浏览器没有可用于验收的 MES 会话 |
+| 本地测试 | 5 项通过，含代码交换、PKCE 与 replay、撤权、上传、下架、PNG 和失败保留旧内容。浏览器使用模拟 MES 身份访问实际 HostPages 服务，验证登录回调、目录上传及沙箱内脚本 |
+| 待实际用户验证 | 首个真实 MES 管理员登录、生产样本发布、微信真机扫码 |
+
+需要验证生产账号时，在已登录 MES 的浏览器打开 HostPages，首次成功验证的 MES 管理员取得 HostPages 管理员角色。代码和操作者说明见[HostPages README](../../hostpages/README.md)。
+
+## 2026-12-22 迁移到 TypeScript 并新增网盘
+
+版本 20261222T010733Z-TNYFg2sn。服务由 Python（Flask + gunicorn）改为 Node.js 24（Hono + node:sqlite），数据库表和接口保持兼容，同时上线网盘模式（文件和文件夹上传、可执行文件拦截、访问密码、分享链接）。
+
+| 范围 | 实际结果 |
+| --- | --- |
+| 发布前备份 | /opt/hostpages/backups/data-20261222T010717Z-pre-typescript：数据库 VACUUM INTO 快照（integrity_check ok，2 个用户、33 个站点、32 个上线、33 个发布版本），以及 session.key 和全部发布文件的打包 |
+| 本地测试 | 类型检查通过，17 项测试通过（原 8 项迁移，另加站点、安全头和网盘测试）。用 Python 版生成的数据库验证 TS 版可直接登录并下发原有站点。在浏览器中用模拟的 MES 身份完成网盘上传、设置密码、访客解锁和下载 |
+| 生产进程 | hostpages.service 处于 active，监听 127.0.0.1:18746 的是 node 进程，发布目录仅含 server.mjs 和 static |
+| 生产路由 | /link/_health、/link/、静态资源 200；/link 308；未登录访问站点与网盘接口 401；未知分享 404；OAuth 起点 302 |
+| 匿名访问 | 32 个上线站点，每个检查 GET 首页、GET index.html（带 Range）和 HEAD 无尾斜杠地址，共 96 次请求，全部 401 |
+| MES 回归 | /、/m/、/api/v1/health 均 200 |
+| 清理 Python | 删除 7 个 Python 发布目录（含 venv）及其配置快照，以及 /var/lib/hostpages/.gunicorn。部署和回滚脚本不再调用 python3。回滚脚本拒绝回滚到 Python 版。本地 Python 代码归档为 archive/hostpages-python-20261222.tar.gz |
+| 待实际用户验证 | 真实 MES 账号重新登录（会话 Cookie 已更换，所有人需重新登录一次）、真实 MES 用户目录（PostgreSQL）搜索、生产网盘上传与分享 |
+
+现行说明见 [HostPages README](../../hostpages/README.md) 和 [部署手册](../../hostpages/ops/README.md)。

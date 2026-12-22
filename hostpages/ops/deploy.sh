@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ops_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+app_dir=$(dirname "$ops_dir")
+action=${1:-deploy}
+target=${2:-yihe-mes}
+if [[ ! "$target" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.@-]*$ ]]; then
+    echo "Invalid SSH target" >&2
+    exit 2
+fi
+
+case "$action" in
+    deploy|rollback) ;;
+    *) echo "Usage: $0 deploy|rollback [ssh-target]" >&2; exit 2 ;;
+esac
+
+if [[ "$action" == deploy ]]; then
+    # 本地完成类型检查、测试和构建，失败即中止。
+    (cd "$app_dir" && npm run check)
+fi
+
+ssh_options=(-o BatchMode=yes -o ConnectTimeout=10)
+stage=$(ssh "${ssh_options[@]}" "$target" 'mktemp -d /tmp/hostpages-deploy.XXXXXXXX')
+[[ "$stage" =~ ^/tmp/hostpages-deploy\.[a-zA-Z0-9]+$ ]]
+cleanup() {
+    ssh "${ssh_options[@]}" "$target" "rm -rf -- $stage" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+if [[ "$action" == deploy ]]; then
+    bundle=$(mktemp -d)
+    trap 'rm -rf "$bundle"; cleanup' EXIT
+    cp "$app_dir/dist/server.mjs" "$bundle/"
+    cp -R "$app_dir/dist/static" "$bundle/static"
+    mkdir "$bundle/ops"
+    cp "$ops_dir/hostpages.service" "$ops_dir/location.conf" "$ops_dir/server-release.sh" "$bundle/ops/"
+    (cd "$bundle" && COPYFILE_DISABLE=1 tar -czf - server.mjs static ops) |
+        ssh "${ssh_options[@]}" "$target" "tar -xzf - -C $stage"
+    script=ops/server-release.sh
+else
+    ssh "${ssh_options[@]}" "$target" "cat > $stage/server-release.sh" < "$ops_dir/server-release.sh"
+    script=server-release.sh
+fi
+
+ssh "${ssh_options[@]}" "$target" "bash $stage/$script $action $stage"

@@ -1,0 +1,57 @@
+# HostPages
+
+HostPages 独立运行在壹禾MES 服务器上，提供静态网页托管和网盘两项功能。管理入口为 https://mes.yhrepeat.com/link/。系统用 TypeScript 编写，运行于 Node.js 24，基于 Hono 和内置的 node:sqlite。数据库与文件存放在 /var/lib/hostpages，归 hostpages 服务账号所有。
+
+## 登录与授权
+
+打开管理入口，点击「使用壹禾MES 登录」。登录确认页会验证当前浏览器已有的 MES 会话。如果还没登录，点击「打开壹禾MES 登录」，在 MES 页面登录后回到确认页继续。用户身份由壹禾MES 校验，账号启停、角色和发布权限由 HostPages 自己管理。
+
+首个通过验证的有效 MES 管理员会自动成为 HostPages 管理员。之后由管理员在「用户管理 → 新建用户」中，按姓名或工号选择仍在启用的壹禾MES 账号，并分配角色和发布权限；已授权的账号在列表中编辑。「发布权限」同时控制网站发布和网盘上传。HostPages 的本地会话最长一小时；MES 登录令牌只用于验证当次身份，不写入 HostPages 数据库。停用账号后，该账号的会话立即失效。
+
+OAuth2 适配器使用一个固定注册的 HostPages 客户端。授权码和访问令牌都是短时随机值，授权码一次性消费；交换时校验 state、精确回调地址和 S256 PKCE，并以机密客户端身份完成。MES 登录接口由既有系统提供。[OAuth2 安全最佳实践](https://www.rfc-editor.org/rfc/rfc9700.html)
+
+## 网站托管
+
+- 可上传单个 HTML，或已构建好、根目录含 index.html 的静态文件夹。文件夹内建议使用站点相对路径引用资源；Vite 构建可将 base 配置为 ./。
+- 新建站点时自动生成区分大小写的 8 位标识，由大小写字母、数字和 URL 免转义符号（-、_、~）组成，发布前可以换一个。显示名称和内容版本可以修改，slug 以及已有的链接和二维码保持不变。
+- 已发布站点只有登录后的站点所有者和 HostPages 管理员能通过 /link/{slug}/ 访问。不带尾斜杠的地址会跳转到规范地址。
+- 发布成功后可复制链接、下载二维码 PNG、更新内容和下线。更新失败时保留当前线上版本。
+- 上传的页面在独立的浏览器沙箱中执行，可以加载自己站点目录下的 CSS、图片和脚本，适合自包含的静态包。依赖外部 CDN、跨站请求、Service Worker 或服务器运行时的应用需要调整打包方式。沙箱会阻止上传的页面访问同域的后台和其他站点接口。[CSP sandbox](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/sandbox)
+
+## 网盘
+
+- 可上传单个文件或整个文件夹（保留目录结构），每次最多 100 MiB、2000 个文件。网站和网盘共用 HOSTPAGES_STORAGE_BYTES 存储配额，默认 2 GiB。
+- 不接收可执行文件：按扩展名拦截程序、脚本、安装包和快捷方式（如 .exe .msi .sh .ps1 .js .py .jar .apk .dmg .deb .lnk），同时检查文件头（PE、ELF、Mach-O 和 `#!` 脚本）。规则见 src/shared/rules.ts，前后端共用。
+- 分享链接为 /link/_share/{12 位随机码}，可以随时开启或关闭，链接本身不变。开启分享后，持有链接的人无需登录 MES 即可查看和下载；所有者和管理员免密。
+- 访问密码可选，4–64 位，服务端只存 scrypt 哈希。修改或取消密码后，之前验证过的访客需要重新输入。密码错误次数按 IP 限制为每 10 分钟 10 次，按单个分享限制为 100 次。
+- 文件夹支持逐个下载和打包下载（ZIP）。下载一律以附件形式返回 application/octet-stream，浏览器不会直接渲染或执行。
+- 管理员可以下架或删除任意网盘内容。下架后分享立即失效，所有者无法修改或删除。
+
+## 运行约束
+
+- 由单个 Node 进程处理请求（hostpages.service，监听 127.0.0.1:18746）。上传以流式写盘，不会整体读入内存。
+- 版本提交先同步写盘、再在数据库事务中切换。服务重启时中断的上传需要重新提交。发布和网盘上传共用一把进程内锁，并发上传时返回 409，由客户端重试。
+- 部署、回滚和运维命令见 [部署手册](ops/README.md)。
+
+## 目录
+
+    src/server/   Hono 服务端（app.ts 负责装配，sites、drive、users、oauth 等模块分别实现各项功能）
+    src/client/   管理台、OAuth 确认页和分享页的前端代码
+    src/shared/   前后端共用规则
+    static/       HTML 和 CSS
+    test/         node:test 测试
+    ops/          systemd、nginx 和发布脚本
+
+## 本地验证
+
+    npm install
+    npm run check        # tsc 类型检查 + 构建 + 测试
+    npm run build        # 生成 dist/server.mjs（单文件，含全部依赖）和 dist/static
+
+测试会替换 MES 身份查询和用户目录，覆盖 OAuth2 回调、PKCE、授权码重放拒绝、用户权限、私有站点、文件夹发布、二维码，以及网盘的密码、限流、可执行文件拦截、分享开关、管理员下架和 ZIP 下载。
+
+本地运行：`cd dist && HOSTPAGES_DATA=/tmp/hp HOSTPAGES_ORIGIN=http://localhost:18746 node server.mjs`。会话 Cookie 带 Secure 属性，本地只能通过 localhost 访问。
+
+## 历史
+
+2026-12-22 由 Python（Flask + gunicorn）迁移到 TypeScript，数据库表和接口保持兼容。旧代码归档在 ../archive/hostpages-python-20261222.tar.gz。生产环境中的 Python 版本已全部删除，不能回滚到 Python 版。

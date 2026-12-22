@@ -1,0 +1,86 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AINOMIFUN Drop｜阿里云自建静态网页托管平台建设方案</title><style>
+:root{--blue:#1677ff;--navy:#082540;--pale:#eaf5fe;--line:#d5e4f0}*{box-sizing:border-box}body{margin:0;background:#f4f8fc;color:#33475b;font:16px/1.85 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}main{max-width:1050px;margin:auto;padding:40px 48px 70px;background:white}header{padding:55px 0 35px;border-bottom:4px solid var(--blue)}h1{font-size:clamp(28px,5vw,46px);line-height:1.25;color:var(--navy);margin:14px 0}h2{color:var(--navy);font-size:25px;border-bottom:1px solid var(--line);padding-bottom:10px;margin:0 0 20px}h3{color:var(--navy);font-size:19px}section{margin:45px 0;scroll-margin-top:20px}p{margin:12px 0}.eyebrow{color:var(--blue);font-weight:700;letter-spacing:.15em}.lead{font-size:21px;color:var(--navy)}.callout{background:var(--pale);border-left:4px solid var(--blue);padding:18px 24px;margin:20px 0;font-weight:600;color:var(--navy)}nav{display:grid;grid-template-columns:repeat(2,1fr);gap:8px 20px;padding:22px;background:#f7faff;margin:25px 0}a{color:var(--blue);text-decoration:none}table{width:100%;border-collapse:collapse;font-size:14px;margin:18px 0}th,td{text-align:left;padding:11px 13px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--pale);color:var(--navy)}tr:nth-child(even){background:#f9fbfd}.tablewrap{overflow:auto}.diagram{border:1px solid var(--line);border-radius:12px;padding:24px;text-align:center;margin:24px 0;background:#fff}.node{background:var(--pale);border:1px solid #b9d8f4;border-radius:8px;padding:13px;color:var(--navy);flex:1}.primary{background:var(--blue);color:white;border-color:var(--blue)}.nodes{display:flex;gap:12px;justify-content:center}.arrow{color:var(--blue);font-size:23px;line-height:1.5}.caption{font-size:13px;color:#64748b;margin-top:14px}.mock{border:1px solid var(--line);border-radius:12px;padding:20px}.mockbar{display:flex;justify-content:space-between;color:var(--blue);font-weight:700}.drop{margin-top:20px;border:2px dashed #b9cce0;border-radius:10px;text-align:center;padding:45px 15px}.pill,button{background:var(--blue);color:white;border:0;border-radius:6px;padding:9px 15px;font:inherit;cursor:pointer}.pill{display:inline-block;margin:4px}.muted{color:#64748b;font-size:14px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f5f9;border-radius:8px;padding:20px;font:14px/1.65 ui-monospace,monospace}label{display:block;margin:12px 0}input[type=number]{width:110px;padding:7px;border:1px solid var(--line);border-radius:5px}input[type=checkbox]{accent-color:var(--blue)}.total{font-size:34px;color:var(--blue);font-weight:700}progress{width:100%;accent-color:var(--blue)}footer{border-top:1px solid var(--line);padding:25px 0;color:#64748b;font-size:13px}.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}@media(max-width:650px){main{padding:24px 18px}nav{grid-template-columns:1fr}.nodes{flex-wrap:wrap}.node{min-width:100px}th,td{padding:8px}section{margin:32px 0}}@media print{body{background:white}main{padding:0;max-width:none}button,.toolbar{display:none}section{break-inside:auto}h2,h3{break-after:avoid}table,.diagram,.mock{break-inside:avoid}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+</style></head><body><main><header><div class="eyebrow">AINOMIFUN DROP / 建设蓝图 V1.0</div><h1>阿里云自建静态网页托管平台建设方案</h1><p class="lead">让文件即网站，让上传即发布，让链接即交付。</p><p class="muted">2026年11月26日 · 建议方案 · 尚未实际部署</p><div class="toolbar"><button onclick="window.print()">打印 / 保存 PDF</button><button onclick="document.getElementById('s13').scrollIntoView()">查看 Codex 开发提示词</button></div></header><nav id="toc"></nav>
+<section id="s1"><h2>01｜项目背景与建设目标</h2><p>参照贝锐花生壳 Drop 的轻量化静态网站托管方式，利用现有阿里云 ECS 服务器建设自主可控的 AI 成果发布与数字内容交付平台。用户不需要掌握服务器配置、网站部署和域名解析，只需上传文件即可生成公网访问网址。</p><p>面向 AINOMIFUN 企业 AI 应用，支持报告、产品展示、培训教材、项目方案及静态数据看板的统一发布与持续更新。</p><div class="mock"><div class="mockbar"><span>AINOMIFUN Drop</span><span>管理控制台</span></div><div class="drop"><h3>让文件即网站</h3><p>上传文件，一键生成专属访问链接</p><p>拖拽文件或文件夹至此</p><span class="pill">选择文件夹</span><span class="pill">上传文件</span><span class="pill">粘贴 HTML</span></div><div class="caption">拟建首页设计示意（非实际上传功能）</div></div></section>
+<section id="s2"><h2>02｜平台核心使用场景</h2><table><tr><th>使用场景</th><th>上传内容</th><th>交付成果</th></tr><tr><td>企业咨询</td><td>HTML 咨询方案</td><td>客户专属方案网页</td></tr><tr><td>经营分析</td><td>数据分析报告</td><td>交互数据看板</td></tr><tr><td>AI 应用</td><td>前端应用文件夹</td><td>在线体验地址</td></tr><tr><td>企业培训</td><td>PDF、Markdown</td><td>在线教材</td></tr><tr><td>产品推广</td><td>产品介绍网页</td><td>营销链接</td></tr><tr><td>会议活动</td><td>活动介绍及邀请函</td><td>在线邀请函</td></tr><tr><td>企业知识库</td><td>静态知识库文件</td><td>在线知识库</td></tr><tr><td>项目管理</td><td>项目进度报告</td><td>在线项目展示页</td></tr></table><div class="callout">过去交付的是一个文件，未来交付的是一个可以持续更新的数字服务入口。</div></section>
+<section id="s3"><h2>03｜平台功能规划</h2><h3>3.1 一键上传与发布</h3><table><tr><th>文件类型</th><th>处理方式</th></tr><tr><td>HTML</td><td>直接发布网页</td></tr><tr><td>Markdown</td><td>渲染为阅读网页</td></tr><tr><td>PDF</td><td>在线预览</td></tr><tr><td>ZIP</td><td>安全解压后发布</td></tr><tr><td>完整文件夹 / dist</td><td>保留目录结构，支持 Vue、React、Vite 构建产物</td></tr><tr><td>HTML 源代码</td><td>粘贴代码直接发布</td></tr></table><p>依赖 Python、Node.js 后端、数据库或大模型接口的应用需要另行部署后端。</p><h3>3.2 自动生成链接</h3><div class="callout">发布成功 · 企业经营分析报告 V1.0<br><a href="#" onclick="return false">https://report.example-pages.com</a> <button onclick="copyText('https://report.example-pages.com',this)">复制示例链接</button></div><p>自动生成独立地址，支持自定义站点名称；通过微信、企业微信、邮件分享。</p><h3>3.3 网站管理控制台</h3><p>统一管理名称、访问地址、文件大小、发布时间、版本、访问统计、权限、到期时间、删除和下架。</p><table><tr><th>站点（示例）</th><th>版本</th><th>状态</th></tr><tr><td>企业 AI 落地方案</td><td>HTML · V3</td><td>已发布</td></tr><tr><td>经营数据分析报告</td><td>HTML · V2</td><td>已发布</td></tr><tr><td>企业培训教材</td><td>PDF · V1</td><td>密码访问</td></tr><tr><td>客户专属方案</td><td>ZIP · V2</td><td>密码访问</td></tr></table><h3>3.4 更新与版本管理</h3><p>同一网址可持续更新 V1、V2、V3，保留历史版本并支持快速回滚。</p><h3>3.5 访问权限</h3><p>支持公开、密码、限时、指定账号授权及私有访问。权限必须由服务器端执行并覆盖全部资源。</p><h3>3.6 AI 智能体自动发布</h3><div class="diagram"><div class="nodes"><div class="node">Codex</div><div class="node">Claude Code</div><div class="node">AINOMIFUN</div></div><div class="arrow">↓</div><div class="node primary">统一自动发布 API<br>身份验证 · 文件上传 · 安全检查</div><div class="arrow">↓</div><div class="node">阿里云托管平台<br>自动部署 · 版本管理 · 域名分配</div><div class="arrow">↓</div><div class="node">返回 HTTPS 地址 → 客户、员工、合作伙伴</div></div><p>示例指令：请将刚才生成的企业经营分析报告发布到我的阿里云服务器，设置访问密码，并将访问链接发送给我。前提是智能体具备网络访问权限和相应 API Token。</p></section>
+<section id="s4"><h2>04｜系统总体技术架构</h2><div class="diagram"><div class="node">浏览器 / 手机 / AI 智能体</div><div class="arrow">↓</div><div class="node primary">DNS · HTTPS · 泛域名</div><div class="arrow">↓</div><div class="node" style="background:#082540;color:white">阿里云 ECS · Nginx 网关</div><div class="arrow">↓</div><div class="nodes"><div class="node">管理发布系统<br>Vue + FastAPI</div><div class="node">静态网站服务<br>Nginx</div></div><div class="arrow">↓</div><div class="nodes"><div class="node">SQLite<br>站点元数据</div><div class="node">云盘<br>网页与历史版本</div><div class="node">备份服务<br>快照与异地备份</div></div><div class="caption">图01｜Docker Compose 容器化部署与运维</div></div><table><tr><th>模块</th><th>推荐方案</th><th>用途</th></tr><tr><td>服务器</td><td>现有阿里云 ECS</td><td>运行环境</td></tr><tr><td>操作系统</td><td>Ubuntu 24.04 LTS</td><td>基础环境（以现有系统为准）</td></tr><tr><td>容器</td><td>Docker Compose</td><td>部署与迁移</td></tr><tr><td>前端</td><td>Vue 3 + Vite</td><td>上传管理界面</td></tr><tr><td>后端</td><td>Python FastAPI</td><td>发布接口</td></tr><tr><td>网站服务</td><td>Nginx</td><td>静态资源</td></tr><tr><td>数据库</td><td>SQLite</td><td>站点管理</td></tr><tr><td>存储</td><td>ECS 云盘</td><td>网页及附件</td></tr><tr><td>HTTPS</td><td>Let's Encrypt</td><td>证书自动续期</td></tr><tr><td>扩展</td><td>阿里云 OSS</td><td>后期存储扩容</td></tr></table><p>第一阶段不引入 Kubernetes、微服务集群或复杂数据库集群；后期可将文件迁移至 OSS。</p></section>
+<section id="s5"><h2>05｜域名规划</h2><table><tr><th>示例域名</th><th>用途</th></tr><tr><td>drop.example.com</td><td>管理后台</td></tr><tr><td>api.example.com</td><td>自动发布 API</td></tr><tr><td>*.example-pages.com</td><td>发布站点泛域名</td></tr><tr><td>report.example-pages.com</td><td>企业报告</td></tr><tr><td>demo.example-pages.com</td><td>演示应用</td></tr></table><p>管理平台与发布内容采用不同主域名，降低上传脚本对管理账号的安全风险。使用泛域名 DNS 解析与 DNS-01 泛域名证书，避免逐站手工配置。中国内地服务器通常需按规定办理 ICP 备案；香港及海外服务器通常无需 ICP 备案，仍应遵守适用合规要求。域名均为示例，实际注册及备案情况待核实。</p></section>
+<section id="s6"><h2>06｜文件自动发布工作流程</h2><div class="diagram" id="flow"></div><p>用户无需操作终端或修改 Nginx。大型文件展示上传、处理进度与失败原因。</p></section>
+<section id="s7"><h2>07｜服务器文件目录设计</h2><pre>/opt/ainomifun-drop/
+├── docker-compose.yml
+├── frontend/
+├── backend/
+├── nginx/
+├── data/
+│   ├── database/
+│   ├── uploads/
+│   └── sites/
+│       ├── site001/
+│       │   ├── current → versions/v002/
+│       │   └── versions/
+│       │       ├── v001/
+│       │       └── v002/
+│       └── site002/
+├── backups/
+├── logs/
+└── config/</pre><p>current 采用原子切换的符号链接指向已完成验证的版本，实现快速更新与回滚。目录独立，避免影响原有服务。</p></section>
+<section id="s8"><h2>08｜智能体 API 接口设计</h2><table><tr><th>接口</th><th>功能</th></tr><tr><td>POST /api/v1/deploy</td><td>发布网站</td></tr><tr><td>GET /api/v1/sites</td><td>查询网站列表</td></tr><tr><td>GET /api/v1/sites/{id}</td><td>详情</td></tr><tr><td>POST /api/v1/sites/{id}/versions</td><td>更新版本</td></tr><tr><td>POST /api/v1/sites/{id}/rollback</td><td>回滚</td></tr><tr><td>PATCH /api/v1/sites/{id}/access</td><td>设置权限</td></tr><tr><td>DELETE /api/v1/sites/{id}</td><td>删除</td></tr></table><pre>{
+  "success": true,
+  "site_id": "report001",
+  "name": "企业经营分析报告",
+  "url": "https://report001.example-pages.com",
+  "version": 1,
+  "access": "password",
+  "status": "published"
+}</pre><p>后期封装 MCP 工具或命令行工具供 AI 智能体直接调用。</p></section>
+<section id="s9"><h2>09｜系统安全设计</h2><table><tr><th>风险</th><th>解决方案</th></tr><tr><td>未授权上传</td><td>登录验证、API Token</td></tr><tr><td>恶意网页脚本</td><td>独立内容域名、浏览器安全策略</td></tr><tr><td>恶意压缩包</td><td>防路径穿越、压缩炸弹及符号链接攻击</td></tr><tr><td>服务器程序执行</td><td>上传目录只提供静态资源</td></tr><tr><td>客户资料泄露</td><td>服务端权限验证，保护全部站点资源</td></tr><tr><td>磁盘耗尽</td><td>单文件、单站点及总容量限制</td></tr><tr><td>恶意流量</td><td>访问限流、IP限制</td></tr><tr><td>误删</td><td>回收站、历史版本、备份</td></tr><tr><td>服务器故障</td><td>快照与异地备份</td></tr><tr><td>密钥泄露</td><td>权限分级、撤销及轮换</td></tr></table><div class="callout">第一阶段仅允许本人及授权团队上传，不开放社会公众注册。禁止将大模型 API Key、数据库密码等敏感信息写入网页源码。</div></section>
+<section id="s10"><h2>10｜服务器配置及成本预算</h2><table><tr><th>项目</th><th>最低建议</th><th>推荐配置</th></tr><tr><td>CPU</td><td>2核</td><td>4核</td></tr><tr><td>内存</td><td>2GB</td><td>8GB</td></tr><tr><td>云盘</td><td>40GB</td><td>100GB以上</td></tr><tr><td>公网带宽</td><td>3Mbps</td><td>10Mbps</td></tr><tr><td>系统</td><td>Linux</td><td>Ubuntu 24.04 LTS</td></tr><tr><td>数据库</td><td>SQLite</td><td>SQLite，后期升级</td></tr><tr><td>备份</td><td>定期备份</td><td>快照＋异地备份</td></tr></table><div class="mock"><h3>年度增量运营成本测算</h3><p class="muted">预算假设，非阿里云实时报价；可自行调整。</p><label><input id="reuse" type="checkbox" checked> 复用现有服务器</label><label id="rentrow">服务器月租（元） <input id="rent" type="number" min="0" value="200"></label><label>新增域名年费（元） <input id="domain" type="number" min="0" value="100"></label><label>备份及存储月费（元） <input id="backup" type="number" min="0" value="20"></label><label>带宽及其他月费（元） <input id="extra" type="number" min="0" value="0"></label><div class="total" id="total"></div><div id="monthly" class="muted"></div><p class="muted">不含开发费用、人工运维及现有服务器租金。配置尚未经过实际压力测试。</p></div></section>
+<section id="s11"><h2>11｜分阶段实施计划</h2><h3>第一阶段｜跑通核心功能（估算 3—5 个工作日）</h3><p>服务器环境、域名配置、文件拖拽上传、HTML/ZIP/PDF/Markdown 发布、自动生成访问链接、基础站点管理与安全防护。</p><h3>第二阶段｜管理与智能体接口（估算 3—5 个工作日）</h3><p>版本更新与回滚、密码及限时访问、API 自动发布、智能体调用提示词、统计与自动备份。</p><h3>第三阶段｜企业级数字交付（估算 5—10 个工作日）</h3><p>多用户多企业、客户工作空间、自定义品牌、OSS 扩展、知识库及业务系统集成、MCP 封装。</p><p class="muted">工期为初步工程估算，不含备案等待，需根据实际服务器与开发资源调整。</p></section>
+<section id="s12"><h2>12｜第一阶段项目验收标准</h2><div class="mock"><div id="count"></div><progress id="progress" max="12" value="0"></progress><div id="checks"></div><button onclick="resetChecks()">重置验收清单</button></div></section>
+<section id="s13"><h2>13｜可直接交给 Codex 的开发提示词</h2><button onclick="copyText(document.getElementById('prompt').innerText,this)">一键复制完整提示词</button><pre id="prompt"># AINOMIFUN Drop 静态网页托管平台开发任务
+
+你是一名资深全栈开发工程师、云服务器架构师和安全运维工程师。请开发类似贝锐花生壳 Drop 的静态网页托管与自动发布平台，最终部署在我现有的阿里云 ECS 上。
+
+## 一、项目目标
+文件即网站、上传即发布、链接即交付。用户上传文件后自动生成可访问的 HTTPS 链接。
+
+## 二、技术架构
+Vue 3 + Vite、Python FastAPI、SQLite、Nginx、Docker Compose、本地云盘（预留 OSS 接口）、Let's Encrypt DNS-01 泛域名证书及自动续期，前后端模块化。
+
+## 三、核心功能
+1. 拖拽上传文件与文件夹。
+2. 支持 HTML、Markdown、PDF、ZIP、dist 文件夹。
+3. 粘贴 HTML 代码发布。
+4. 自动识别入口文件及资源目录。
+5. Markdown 响应式渲染。
+6. PDF 在线预览。
+7. 自动生成独立标识与 HTTPS 地址。
+8. 自定义站点名称。
+9. 原网址更新、历史版本与回滚。
+10. 公开、密码、私有及限时访问。
+11. 站点管理、删除、下架及回收站。
+12. REST API 供智能体发布。
+13. API Token 创建、权限管理与撤销。
+14. 访问日志、容量统计及自动备份。
+15. 中文界面及移动端适配。
+
+## 四、视觉设计
+白底、科技蓝、深藏蓝文字、大面积留白。首页采用居中的大面积拖拽区域。主标题：让文件即网站。副标题：上传文件，一键生成专属访问链接。顶部设置站点管理、智能体发布、系统设置入口。简洁专业，不使用复杂科技装饰。
+
+## 五、安全要求
+管理后台与发布内容采用不同主域名。禁止执行上传文件中的服务端程序。实现上传身份验证、目录穿越防护、压缩炸弹防护、容量限制、访问限流、服务端权限控制及操作日志。禁止将密钥和 Token 写入网页源码及公开仓库。所有站点目录隔离，禁止跨站点文件访问。
+
+## 六、实施要求
+第一步：检查现有服务器操作系统、CPU、内存、磁盘、Docker、Nginx、端口占用、已有服务与域名。
+第二步：制定部署计划，不影响现有业务。
+第三步：建立独立项目目录及 Git 版本管理。
+第四步：优先完成 MVP，在测试环境验证。
+第五步：生产部署配置、HTTPS 与安全检查。
+第六步：输出部署文档、操作手册、备份恢复方案及 API 示例。
+第七步：逐项执行验收测试，输出实际结果。
+涉及现有 Nginx、生产端口、DNS 及防火墙变更时，先备份并展示变更计划，经确认后执行。
+优先成熟、稳定、轻量化方案，不要过度设计，不要虚构完成情况。最终交付可通过 Docker Compose 部署、维护、迁移及升级的独立软件项目。</pre></section>
+<section id="s14"><h2>14｜项目未来的战略价值</h2><div class="diagram"><div class="nodes"><div class="node">AI 生成报告</div><div class="node">AI 生成应用</div><div class="node">AI 生成教材</div></div><div class="arrow">↓</div><div class="node primary">AINOMIFUN Drop<br>统一发布 · 统一管理 · 统一交付</div><div class="arrow">↓</div><div class="nodes"><div class="node">企业内部</div><div class="node">咨询客户</div><div class="node">商业伙伴</div></div><div class="caption">图03｜从内容生产走向数字化成果交付</div></div><div class="callout">AI 解决生产效率，Drop 解决交付效率，AINOMIFUN 解决企业应用价值。</div><p>先复用现有阿里云服务器建设私人发布平台，跑通本人、团队、客户的业务闭环，再逐步扩展为企业级服务。</p><p>本方案尚未检查实际服务器配置、已有业务及域名情况，项目命名、技术选型、预算与工期均为建议，未进行安装部署。</p></section><footer>AINOMIFUN Drop · 建设方案 V1.0<br>本文件为独立 HTML 方案文档，界面示意不具备实际网站发布能力。</footer></main><script>
+const sections=[...document.querySelectorAll('section')];document.getElementById('toc').innerHTML=sections.map(s=>`<a href="#${s.id}">${s.querySelector('h2').textContent}</a>`).join('');const flow=['上传文件｜HTML / Markdown / PDF / ZIP / 文件夹','文件安全检测｜格式、大小、目录、恶意内容','自动识别与处理｜解压、渲染、首页识别','创建站点及版本｜独立标识与目录','部署与访问验证｜权限、首页及资源','返回访问链接｜复制、分享、更新'];document.getElementById('flow').innerHTML=flow.map((x,i)=>`${i?'<div class="arrow">↓</div>':''}<div class="node ${i===5?'primary':''}">${String(i+1).padStart(2,'0')}　${x}</div>`).join('')+'<div class="caption">图02｜本地文件到公网网站的自动化流程</div>';const $=id=>document.getElementById(id);function calc(){const reuse=$('reuse').checked; $('rentrow').hidden=reuse;const n=id=>Math.max(0,Number($(id).value)||0);const t=(reuse?0:n('rent')*12)+n('domain')+12*(n('backup')+n('extra'));$('total').textContent='¥'+t.toLocaleString('zh-CN')+' / 年';$('monthly').textContent='折合每月 ¥'+(t/12).toFixed(2)}['reuse','rent','domain','backup','extra'].forEach(id=>$(id).addEventListener('input',calc));calc();const criteria=['拖拽 HTML 并成功发布','上传 ZIP 和完整前端文件夹','Markdown 自动生成阅读页面','PDF 浏览器在线阅读','生成独立 HTTPS 链接','手机、电脑和微信内置浏览器可访问','同一网址支持内容更新','网站删除及下架','管理后台与发布网页安全隔离','未经授权无法上传','服务器重启后服务自动恢复','不影响原有业务系统'];$('checks').innerHTML=criteria.map((c,i)=>`<label><input type="checkbox" data-index="${i}"> ${c}</label>`).join('');const boxes=[...$('checks').querySelectorAll('input')];try{const saved=JSON.parse(localStorage.getItem('drop-checks')||'[]');boxes.forEach((b,i)=>b.checked=saved.includes(i))}catch(e){}function updateChecks(){const a=boxes.flatMap((b,i)=>b.checked?[i]:[]);$('count').textContent=`已验收 ${a.length} / 12 项`;$('progress').value=a.length;try{localStorage.setItem('drop-checks',JSON.stringify(a))}catch(e){}}boxes.forEach(b=>b.addEventListener('change',updateChecks));updateChecks();function resetChecks(){boxes.forEach(b=>b.checked=false);updateChecks()}async function copyText(t,b){try{if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(t);else{const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();if(!document.execCommand('copy'))throw Error();a.remove()}b.textContent='已复制';setTimeout(()=>b.textContent='再次复制',1800)}catch(e){alert('无法自动复制，请手动选择文本复制。')}}
+</script></body></html>

@@ -1,0 +1,32 @@
+[Unit]
+Description=HostPages static publishing and file sharing service (Node.js)
+After=network.target
+
+[Service]
+Type=simple
+User=hostpages
+Group=hostpages
+WorkingDirectory=/opt/hostpages/current
+Environment=NODE_ENV=production
+Environment=HOSTPAGES_DATA=/var/lib/hostpages
+Environment=HOSTPAGES_ORIGIN=https://mes.yhrepeat.com
+Environment=HOSTPAGES_BIND=127.0.0.1
+Environment=PORT=18746
+EnvironmentFile=-/etc/hostpages/hostpages.env
+ExecStart=/usr/bin/node /opt/hostpages/current/server.mjs
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=15s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+StateDirectory=hostpages
+StateDirectoryMode=0750
+UMask=0027
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target
