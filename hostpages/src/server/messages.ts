@@ -68,6 +68,7 @@ export const EXACT: Record<string, string> = {
   "目标路径已存在同名文件或文件夹": "A file or folder already exists at the target path.",
   "不能删除首页 index.html": "The home page index.html can't be deleted.",
   "存在重复的文件路径": "Duplicate file path.",
+  "查询条件无效": "Invalid query.",
   "安全扫描服务暂不可用，请稍后重试": "The security scanning service is unavailable. Please try again later.",
   "请上传一个 zip 或 rar 压缩包": "Please upload a single zip or rar archive.",
   "压缩包中没有可发布的网页文件": "The archive contains no publishable web files.",

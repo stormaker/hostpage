@@ -11,6 +11,7 @@ import { localize, requestLang } from "./messages.ts";
 import { mesDirectory } from "./mesDirectory.ts";
 import { unrarWasm } from "./archive.ts";
 import { REASONS, clamdTarget, createScanner } from "./scanner.ts";
+import { createAccessLogger, registerAccessLog } from "./accessLog.ts";
 import { mesIdentity, registerOAuth } from "./oauth.ts";
 import { Session, Signer, parseCookies, serializeCookie, type SessionData } from "./session.ts";
 import { registerSites } from "./sites.ts";
@@ -46,6 +47,7 @@ export function createApp(options: AppOptions = {}): { app: Hono<AppEnv>; servic
       search: directory.search, get: directory.get, ...options.mes,
     },
     storageLock: { busy: false },
+    logAccess: () => undefined,
     scanner: createScanner({
       wasm: unrarWasm,
       clamd: clamdTarget(),
@@ -56,6 +58,7 @@ export function createApp(options: AppOptions = {}): { app: Hono<AppEnv>; servic
       },
     }),
   };
+  services.logAccess = createAccessLogger(services);
   if (clamdTarget()) console.log("ClamAV scanning enabled");
   void REASONS;
   const app = new Hono<AppEnv>();
@@ -136,6 +139,7 @@ export function createApp(options: AppOptions = {}): { app: Hono<AppEnv>; servic
   registerOAuth(app, services);
   registerUsers(app, services);
   registerDrive(app, services);
+  registerAccessLog(app, services);
   registerSites(app, services); // 含 /link/:slug 兜底路由，必须最后注册
 
   return { app, services };

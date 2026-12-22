@@ -60,6 +60,14 @@ CREATE TABLE IF NOT EXISTS share_failures (
     client TEXT NOT NULL, created INTEGER NOT NULL DEFAULT (unixepoch())
 );
 CREATE INDEX IF NOT EXISTS share_failure_window ON share_failures(drive_id,created);
+CREATE TABLE IF NOT EXISTS access_log (
+    id INTEGER PRIMARY KEY, created INTEGER NOT NULL DEFAULT (unixepoch()), kind TEXT NOT NULL,
+    site_id INTEGER, drive_id INTEGER, path TEXT, ip TEXT, user_agent TEXT, referer TEXT,
+    user_id INTEGER, internal INTEGER NOT NULL DEFAULT 0 CHECK(internal IN (0,1))
+);
+CREATE INDEX IF NOT EXISTS access_created ON access_log(created);
+CREATE INDEX IF NOT EXISTS access_site ON access_log(site_id, created);
+CREATE INDEX IF NOT EXISTS access_drive ON access_log(drive_id, created);
 CREATE TABLE IF NOT EXISTS site_failures (
     site_id INTEGER NOT NULL REFERENCES sites,
     client TEXT NOT NULL, created INTEGER NOT NULL DEFAULT (unixepoch())

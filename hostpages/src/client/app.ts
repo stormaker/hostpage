@@ -63,7 +63,7 @@ interface DirectoryUser {
   granted: boolean;
 }
 
-type Section = "sites" | "drive" | "users";
+type Section = "sites" | "drive" | "access" | "users";
 
 const app = $("#app");
 const notification = $("#notification");
@@ -193,6 +193,7 @@ function signedInShell(): void {
   app.innerHTML = '<div class="console"><aside class="sidebar"><div class="brand">HostPages</div>'
     + '<nav class="nav" aria-label="' + t("navLabel") + '"><button type="button" data-tab="sites">' + siteLabel + "</button>"
     + '<button type="button" data-tab="drive">' + t("navDrive") + "</button>"
+    + '<button type="button" data-tab="access">' + t("navAccess") + "</button>"
     + usersButton + '</nav><div class="sidebar-footer">' + langToggleHtml("side-lang") + "<small>" + html(user.login) + "</small>"
     + '<button type="button" class="side-action" id="sign-out">' + t("signOut") + "</button></div></aside>"
     + '<main id="main" class="page"></main></div>';
@@ -241,6 +242,10 @@ function markSection(section: Section): void {
 let navigation = 0;
 
 async function navigate(section: Section): Promise<void> {
+  if (section === "access") {
+    await accessScreen();
+    return;
+  }
   const token = ++navigation;
   markSection(section);
   rerender = null;
@@ -503,7 +508,8 @@ function siteDetails(site: Site, files?: SiteFile[]): void {
       + '<button type="button" class="button compact" data-site-action="copy">'
       + (site.password ? t("copyLinkAndPassword") : t("copyLink")) + "</button>"
       + (qrUrl ? '<a class="button compact" download="' + html(site.slug) + '-qr.png" href="' + html(qrUrl)
-        + '">' + t("downloadQr") + "</a>" : "") : "";
+        + '">' + t("downloadQr") + "</a>" : "")
+      + '<button type="button" class="button compact" data-site-action="activity">' + t("viewActivity") + "</button>" : "";
   main().innerHTML = '<header class="page-header"><div><h1>' + html(site.name)
     + "</h1><p>" + status(site.state, siteStatuses()) + "</p></div>"
     + '<button type="button" class="button" id="back-sites">' + t("backToList") + "</button></header>"
@@ -563,6 +569,10 @@ function siteAction(site: Site, action: string): void {
   const path = "sites/" + encodeURIComponent(site.id);
   if (action === "update") {
     siteEditor(site);
+    return;
+  }
+  if (action === "activity") {
+    void accessScreen({ target: "site:" + site.id });
     return;
   }
   if (action === "copy") {
@@ -996,6 +1006,7 @@ function driveDetails(item: DriveItem, justSet?: string): void {
         + t("copyLinkAndPassword") + "</button>" : "")
       + (qrUrl ? '<a class="button compact" download="share-' + html(item.id) + '-qr.png" href="' + html(qrUrl) + '">'
         + t("downloadQr") + "</a>" : "")
+      + '<button type="button" class="button compact" data-drive-action="activity">' + t("viewActivity") + "</button>"
       + "</div>" + (item.protected ? "" : '<p class="muted">' + t("driveNoPassword") + "</p>") + "</div></div>"
     : '<p class="muted">' + (suspended ? t("driveSuspended") : t("driveShareOff"))
       + (url ? t("sharePageLabel") + '<a target="_blank" rel="noopener noreferrer" href="' + html(url) + '">' + html(url) + "</a>" : "")
@@ -1033,6 +1044,9 @@ function driveAction(item: DriveItem, action: string, knownPassword?: string): v
       return;
     case "copy-with-password":
       copyShare(item, knownPassword);
+      return;
+    case "activity":
+      void accessScreen({ target: "drive:" + item.id });
       return;
     case "rename":
       openDialog(t("renameTitle"), '<label class="field"><span>' + t("colName") + '</span><input name="name" maxlength="100" required value="'
@@ -1081,6 +1095,231 @@ function driveAction(item: DriveItem, action: string, knownPassword?: string): v
     }
     default:
   }
+}
+
+// ---------------------------------------------------------------- 访问记录
+
+type AccessKind = "site_view" | "site_locked" | "site_unlock" | "site_unlock_failed" | "share_view" | "share_locked"
+  | "share_unlock" | "share_unlock_failed" | "share_download" | "share_archive";
+
+interface AccessRecord {
+  id: number;
+  created: number;
+  kind: AccessKind;
+  path: string | null;
+  ip: string | null;
+  referer: string | null;
+  user: string | null;
+  internal: boolean;
+  agent: { browser: string; device: string; bot: boolean };
+  target: { type: "site" | "drive"; id: number | null; name: string; slug: string | null };
+}
+
+interface AccessResult {
+  summary: { total: number; views: number; visitors: number; downloads: number; failed: number };
+  daily: { day: string; count: number }[];
+  records: AccessRecord[];
+  next_before: string | null;
+  retention_days: number;
+}
+
+interface AccessFilters {
+  days: number;
+  group: string;
+  target: string;
+  q: string;
+  internal: boolean;
+}
+
+const accessFilters: AccessFilters = { days: 7, group: "", target: "", q: "", internal: false };
+const RANGES = [1, 7, 30, 90, 180];
+
+function accessQuery(extra: Record<string, string> = {}): string {
+  const query = new URLSearchParams({ days: String(accessFilters.days), ...extra });
+  if (accessFilters.group) query.set("group", accessFilters.group);
+  if (accessFilters.target) query.set("target", accessFilters.target);
+  if (accessFilters.q) query.set("q", accessFilters.q);
+  if (accessFilters.internal) query.set("internal", "1");
+  return query.toString();
+}
+
+function compact(value: number): string {
+  return new Intl.NumberFormat(lang() === "zh" ? "zh-CN" : "en-US", { notation: value >= 10000 ? "compact" : "standard" }).format(value);
+}
+
+function beijingTime(seconds: number): string {
+  return new Date((seconds + 8 * 3600) * 1000).toISOString().replace("T", " ").slice(0, 19);
+}
+
+/** 打开访问记录页；preset 用于从网站或网盘详情页直接筛选某个对象。 */
+async function accessScreen(preset?: Partial<AccessFilters>): Promise<void> {
+  if (preset) Object.assign(accessFilters, { group: "", q: "" }, preset);
+  markSection("access");
+  rerender = () => void accessScreen();
+  const token = ++navigation;
+  // 对象筛选需要网站和网盘列表。
+  if (!view.sites.length || !view.drive.length) {
+    try {
+      const [sites, drive] = await Promise.all([api<{ sites: Site[] }>("sites"), api<{ items: DriveItem[] }>("drive")]);
+      view.sites = sites.sites;
+      view.drive = drive.items;
+    } catch {
+      // 列表读取失败不影响查看记录。
+    }
+    if (token !== navigation) return;
+  }
+  const admin = me().role === "admin";
+  const option = (value: string, label: string, selected: string) =>
+    '<option value="' + html(value) + '"' + (value === selected ? " selected" : "") + ">" + html(label) + "</option>";
+  const targetOptions = option("", t("targetAll"), accessFilters.target)
+    + (view.sites.length ? '<optgroup label="' + t("targetSites") + '">'
+      + view.sites.map((site) => option("site:" + site.id, site.name + " · /link/" + site.slug, accessFilters.target)).join("") + "</optgroup>" : "")
+    + (view.drive.length ? '<optgroup label="' + t("targetDrive") + '">'
+      + view.drive.map((item) => option("drive:" + item.id, item.name, accessFilters.target)).join("") + "</optgroup>" : "");
+  main().innerHTML = '<header class="page-header"><div><h1>' + t("navAccess") + '</h1><p class="muted" id="access-intro"></p></div>'
+    + '<a class="button" id="access-export" href="#">' + t("exportCsv") + "</a></header>"
+    + '<section class="panel access-filters"><div class="filter-row">'
+    + '<label class="field"><span>' + t("rangeLabel") + '</span><select name="days">'
+    + RANGES.map((days) => option(String(days), days === 1 ? t("rangeToday") : t("rangeDays", { days }), String(accessFilters.days))).join("")
+    + "</select></label>"
+    + '<label class="field"><span>' + t("groupLabel") + '</span><select name="group">'
+    + option("", t("groupAll"), accessFilters.group) + option("views", t("groupViews"), accessFilters.group)
+    + option("downloads", t("groupDownloads"), accessFilters.group) + option("passwords", t("groupPasswords"), accessFilters.group)
+    + "</select></label>"
+    + '<label class="field wide"><span>' + t("targetLabel") + '</span><select name="target">' + targetOptions + "</select></label>"
+    + '<label class="field wide"><span>' + t("accessSearch") + '</span><input type="search" name="q" maxlength="100" value="'
+    + html(accessFilters.q) + '"></label>'
+    + '<label class="check"><input type="checkbox" name="internal"' + (accessFilters.internal ? " checked" : "") + "> "
+    + t("includeInternal") + "</label></div></section>"
+    + '<div id="access-body"><p class="muted">' + t("loading") + "</p></div>";
+  const filtersPanel = $(".access-filters");
+  let debounce: ReturnType<typeof setTimeout> | undefined;
+  filtersPanel.addEventListener("change", (event) => {
+    const target = event.target as HTMLInputElement | HTMLSelectElement;
+    if (target.name === "days") accessFilters.days = Number(target.value);
+    if (target.name === "group") accessFilters.group = target.value;
+    if (target.name === "target") accessFilters.target = target.value;
+    if (target.name === "internal") accessFilters.internal = (target as HTMLInputElement).checked;
+    if (target.name !== "q") void loadAccess(token);
+  });
+  $<HTMLInputElement>("input[name=q]", filtersPanel).addEventListener("input", (event) => {
+    clearTimeout(debounce);
+    accessFilters.q = (event.target as HTMLInputElement).value.trim();
+    debounce = setTimeout(() => void loadAccess(token), 300);
+  });
+  $("#access-intro").textContent = admin ? t("accessIntro", { days: 180 }) : t("accessIntroMine", { days: 180 });
+  await loadAccess(token);
+}
+
+async function loadAccess(token: number): Promise<void> {
+  const body = document.querySelector<HTMLElement>("#access-body");
+  if (!body) return;
+  $<HTMLAnchorElement>("#access-export").href = apiRoot + "access.csv?" + accessQuery();
+  let result: AccessResult;
+  try {
+    result = await api<AccessResult>("access?" + accessQuery());
+  } catch (error) {
+    if (token === navigation) body.innerHTML = '<p class="form-error" role="alert">' + html((error as Error).message) + "</p>";
+    return;
+  }
+  if (token !== navigation || !body.isConnected) return;
+  const tiles: [string, number][] = [[t("statViews"), result.summary.views], [t("statVisitors"), result.summary.visitors],
+    [t("statDownloads"), result.summary.downloads], [t("statFailed"), result.summary.failed]];
+  body.innerHTML = '<section class="kpi-row">' + tiles.map(([label, value]) =>
+    '<div class="panel stat-tile"><span class="stat-label">' + html(label) + '</span><span class="stat-value">'
+    + html(compact(value)) + "</span></div>").join("") + "</section>"
+    + '<section class="panel"><div class="section-header"><h2>' + t("dailyTitle") + "</h2></div>" + dailyChart(result.daily) + "</section>"
+    + '<section class="panel"><div id="access-rows"></div><div class="actions access-more"></div></section>';
+  sizeDailyBars(body);
+  bindDailyTooltip(body);
+  const rows = $("#access-rows", body);
+  const more = $(".access-more", body);
+  const records: AccessRecord[] = [];
+  const paint = (page: AccessResult) => {
+    records.push(...page.records);
+    rows.innerHTML = records.length ? accessTable(records) : '<p class="empty">' + t("noRecords") + "</p>";
+    more.innerHTML = page.next_before ? '<button type="button" class="button">' + t("loadMore") + "</button>" : "";
+    more.querySelector("button")?.addEventListener("click", async (event) => {
+      (event.currentTarget as HTMLButtonElement).disabled = true;
+      try {
+        const next = await api<AccessResult>("access?" + accessQuery({ before: String(page.next_before) }));
+        if (token === navigation) paint(next);
+      } catch (error) {
+        notice((error as Error).message);
+      }
+    });
+  };
+  paint(result);
+}
+
+/** 每日记录数：单一序列柱状图（一种颜色、无图例），悬停显示数值，并附屏幕阅读器可读的表格。 */
+function dailyChart(daily: { day: string; count: number }[]): string {
+  const counts = new Map(daily.map((entry) => [entry.day, entry.count]));
+  const days: string[] = [];
+  const today = new Date(Date.now() + 8 * 3600_000);
+  const span = Math.max(1, accessFilters.days);
+  for (let offset = span - 1; offset >= 0; offset -= 1) {
+    days.push(new Date(today.getTime() - offset * 86400_000).toISOString().slice(0, 10));
+  }
+  const max = Math.max(1, ...days.map((day) => counts.get(day) ?? 0));
+  // 管理台的 CSP 禁止内联 style 属性：柱宽由 flex 平分，柱高在插入后由 sizeDailyBars 设置。
+  const bars = days.map((day) => {
+    const count = counts.get(day) ?? 0;
+    const height = count ? Math.max(2, (count / max) * 100) : 0;
+    return '<div class="day-bar" data-tip="' + html(t("dailyTooltip", { day, count })) + '"><span data-height="'
+      + height.toFixed(2) + '"></span></div>';
+  }).join("");
+  const labels = [days[0]!, days[Math.floor(days.length / 2)]!, days.at(-1)!].filter((day, index, list) => list.indexOf(day) === index);
+  return '<div class="daily-chart" role="img" aria-label="' + html(t("dailyTitle")) + '">'
+    + '<div class="daily-axis"><span>' + html(compact(max)) + "</span><span>0</span></div>"
+    + '<div class="daily-plot"><div class="daily-grid"></div>' + bars + '<div class="chart-tip" hidden></div></div>'
+    + '<div class="daily-labels">' + labels.map((day) => "<span>" + html(day.slice(5)) + "</span>").join("") + "</div></div>"
+    + '<table class="visually-hidden"><caption>' + t("dailyTable") + '</caption><thead><tr><th scope="col">' + t("colDay")
+    + '</th><th scope="col">' + t("colCount") + "</th></tr></thead><tbody>"
+    + days.map((day) => "<tr><td>" + day + "</td><td>" + (counts.get(day) ?? 0) + "</td></tr>").join("") + "</tbody></table>";
+}
+
+function sizeDailyBars(root: HTMLElement): void {
+  for (const bar of root.querySelectorAll<HTMLElement>(".day-bar span")) bar.style.height = (bar.dataset.height ?? "0") + "%";
+}
+
+function bindDailyTooltip(root: HTMLElement): void {
+  const plot = root.querySelector<HTMLElement>(".daily-plot");
+  const tip = root.querySelector<HTMLElement>(".chart-tip");
+  if (!plot || !tip) return;
+  plot.addEventListener("pointermove", (event) => {
+    const bar = (event.target as Element).closest<HTMLElement>(".day-bar");
+    for (const active of plot.querySelectorAll(".day-bar.active")) if (active !== bar) active.classList.remove("active");
+    if (!bar) {
+      tip.hidden = true;
+      return;
+    }
+    bar.classList.add("active");
+    tip.textContent = bar.dataset.tip ?? "";
+    tip.hidden = false;
+    const box = plot.getBoundingClientRect();
+    const x = Math.min(Math.max(event.clientX - box.left, 60), box.width - 60);
+    tip.style.left = x + "px";
+  });
+  plot.addEventListener("pointerleave", () => {
+    tip.hidden = true;
+    for (const active of plot.querySelectorAll(".day-bar.active")) active.classList.remove("active");
+  });
+}
+
+function accessTable(records: AccessRecord[]): string {
+  return '<div class="table-wrap"><table class="access-table"><thead><tr><th scope="col">' + t("colTime") + '</th><th scope="col">'
+    + t("colAction") + '</th><th scope="col">' + t("colItem") + '</th><th scope="col">' + t("colDetail") + '</th><th scope="col">'
+    + t("colVisitor") + '</th><th scope="col">' + t("colDevice") + '</th><th scope="col">' + t("colReferer") + '</th><th scope="col">'
+    + t("colUser") + "</th></tr></thead><tbody>"
+    + records.map((record) => "<tr><td class=\"nowrap\">" + html(beijingTime(record.created)) + "</td><td>"
+      + html(t(("kind_" + record.kind) as "kind_site_view")) + "</td><td>" + html(record.target.name)
+      + (record.target.slug ? '<span class="address">/link/' + html(record.target.slug) + "</span>" : "") + "</td>"
+      + '<td class="name">' + html(record.path ?? "") + "</td><td><code>" + html(record.ip ?? "-") + "</code></td><td>"
+      + html(record.agent.browser + " · " + record.agent.device) + (record.agent.bot ? '<span class="badge">' + t("botBadge") + "</span>" : "")
+      + "</td><td>" + html(record.referer === "(self)" ? t("refererSelf") : record.referer ?? "-") + "</td><td>"
+      + html(record.user ?? "-") + (record.internal ? '<span class="badge">' + t("internalBadge") + "</span>" : "") + "</td></tr>").join("")
+    + "</tbody></table></div>";
 }
 
 // ---------------------------------------------------------------- 用户

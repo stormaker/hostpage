@@ -511,7 +511,10 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
     const html = [".html", ".htm"].includes(suffix(asset));
     const { row, access } = siteAccess(c, slug, !html);
     if (!access) {
-      if (html) return lockPage(c);
+      if (html) {
+        services.logAccess(c, { kind: "site_locked", siteId: row.id, path: asset, internal: false });
+        return lockPage(c);
+      }
       abort(401);
     }
     const parts = safeParts(asset);
@@ -529,6 +532,7 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
     };
     if (mime !== "text/html" && mime !== "image/svg+xml") headers["Access-Control-Allow-Origin"] = "null";
     const response = sendFile(c.req.raw, file, headers);
+    if (html) services.logAccess(c, { kind: "site_view", siteId: row.id, path: parts.join("/"), internal: access === "manager" });
     // 公开站点的子资源无需凭证；设了密码的站点为沙箱中的子资源请求签发绑定站点的只读凭证。
     if (html && row.password_hash) {
       const session = c.get("session").data;
@@ -568,15 +572,14 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
     const correct = typeof password === "string" && [...password].length <= PASSWORD_MAX
       && verifyPassword(row.password_hash!, password);
     if (!correct) {
-      db.write(() => {
-        db.run("INSERT INTO site_failures(site_id,client) VALUES(?,?)", row.id, client);
-        audit(db, c.get("session"), "site_unlock_failed", row.id);
-      });
+      db.write(() => db.run("INSERT INTO site_failures(site_id,client) VALUES(?,?)", row.id, client));
+      services.logAccess(c, { kind: "site_unlock_failed", siteId: row.id, internal: false });
       abort(403, "访问密码不正确", "password_incorrect");
     }
     const session = c.get("session");
     const remembered = Object.entries(session.data.sites ?? {}).filter(([key]) => key !== slug).slice(-(REMEMBERED_SITES - 1));
     session.update({ sites: Object.fromEntries([...remembered, [slug, passwordFingerprint(row.password_hash!)]]) });
+    services.logAccess(c, { kind: "site_unlock", siteId: row.id, internal: false });
     return c.json({ unlocked: true });
   });
 

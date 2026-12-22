@@ -226,6 +226,11 @@ export function registerDrive(app: Hono<AppEnv>, services: Services): void {
     return { row, locked, manager };
   }
 
+  function isManager(c: Ctx, row: DriveRow): boolean {
+    const user = currentUser(db, c.get("session").data);
+    return !!user && (user.role === "admin" || user.id === row.owner_id);
+  }
+
   function unlocked(c: Ctx, token: string): DriveRow {
     const { row, locked } = shareAccess(c, token);
     if (locked) abort(403, "请先输入访问密码", "password_required");
@@ -240,6 +245,7 @@ export function registerDrive(app: Hono<AppEnv>, services: Services): void {
   app.get("/link/_api/share/:token", (c) => {
     const token = c.req.param("token");
     const { row, locked, manager } = shareAccess(c, token);
+    services.logAccess(c, { kind: locked ? "share_locked" : "share_view", driveId: row.id, internal: manager });
     return c.json({
       share: {
         name: row.name, kind: row.kind, size: row.size, files: row.files, owner: row.login, created_at: row.created_at,
@@ -268,16 +274,15 @@ export function registerDrive(app: Hono<AppEnv>, services: Services): void {
     const correct = typeof password === "string" && [...password].length <= PASSWORD_MAX
       && verifyPassword(row.password_hash!, password);
     if (!correct) {
-      db.write(() => {
-        db.run("INSERT INTO share_failures(drive_id,client) VALUES(?,?)", row.id, client);
-        audit(db, c.get("session"), "share_unlock_failed", row.id);
-      });
+      db.write(() => db.run("INSERT INTO share_failures(drive_id,client) VALUES(?,?)", row.id, client));
+      services.logAccess(c, { kind: "share_unlock_failed", driveId: row.id, internal: false });
       abort(403, "访问密码不正确", "password_incorrect");
     }
     const session = c.get("session");
     const remembered = Object.entries(session.data.shares ?? {}).filter(([key]) => key !== token)
       .slice(-(REMEMBERED_SHARES - 1));
     session.update({ shares: Object.fromEntries([...remembered, [token, row.revision]]) });
+    services.logAccess(c, { kind: "share_unlock", driveId: row.id, internal: false });
     return c.json({ unlocked: true });
   });
 
@@ -286,9 +291,7 @@ export function registerDrive(app: Hono<AppEnv>, services: Services): void {
     const parts = safeParts(c.req.query("path"));
     const file = parts ? path.join(driveRoot, row.storage, ...parts) : null;
     if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) abort(404, "文件不存在", "file_not_found");
-    if (c.req.method === "GET" && !c.req.header("Range")) {
-      db.write(() => audit(db, c.get("session"), "share_download", row.id));
-    }
+    services.logAccess(c, { kind: "share_download", driveId: row.id, path: parts!.join("/"), internal: isManager(c, row) });
     return sendFile(c.req.raw, file, {
       "Content-Type": "application/octet-stream", "Content-Disposition": attachment(parts!.at(-1)!),
     }, { range: true });
@@ -298,7 +301,7 @@ export function registerDrive(app: Hono<AppEnv>, services: Services): void {
     const row = unlocked(c, c.req.param("token"));
     if (row.kind !== "folder") abort(404, "单个文件请直接下载");
     const root = path.join(driveRoot, row.storage);
-    db.write(() => audit(db, c.get("session"), "share_archive", row.id));
+    services.logAccess(c, { kind: "share_archive", driveId: row.id, internal: isManager(c, row) });
     const name = row.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").replace(/^[ .]+|[ .]+$/g, "") || "share";
     const output = new PassThrough();
     createZip(root, listFiles(root).map((entry) => entry.path), output).catch((error: unknown) => output.destroy(error as Error));
