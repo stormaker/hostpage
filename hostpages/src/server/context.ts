@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { Context } from "hono";
 import { Database } from "./db.ts";
 import { Session, Signer } from "./session.ts";
+import type { Scanner } from "./scanner.ts";
 
 export const MAX_BYTES = 100 * 1024 * 1024;
 export const MAX_FILES = 2000;
@@ -50,6 +51,8 @@ export interface Services {
   sessionSigner: Signer;
   assetSigner: Signer;
   mes: MesServices;
+  /** 文件安全扫描。 */
+  scanner: Scanner;
   /** 发布与网盘上传共享的存储锁（单进程）。 */
   storageLock: { busy: boolean };
 }

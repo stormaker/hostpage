@@ -21,7 +21,9 @@ export function makeZip(entries: ZipEntry[]): Buffer {
   for (const entry of entries) {
     const name = bytes(entry.name);
     const raw = bytes(entry.data);
-    const data = entry.deflate ? deflateRawSync(raw) : raw;
+    const packed = entry.deflate ? deflateRawSync(raw) : raw;
+    // 传统 ZipCrypto：每个加密条目前有 12 字节加密头，计入压缩后大小。
+    const data = entry.encrypted ? Buffer.concat([Buffer.alloc(12, 0x5a), packed]) : packed;
     const method = entry.deflate ? 8 : 0;
     const flags = (entry.utf8Flag ?? typeof entry.name === "string" ? 0x0800 : 0) | (entry.encrypted ? 0x0001 : 0);
     const crc = crc32(raw);

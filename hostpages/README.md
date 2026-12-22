@@ -50,6 +50,26 @@ OAuth2 适配器使用一个固定注册的 HostPages 客户端。授权码和�
 - 文件夹支持逐个下载和打包下载（ZIP）。下载一律以附件形式返回 application/octet-stream，浏览器不会直接渲染或执行。
 - 管理员可以下架或删除任意网盘内容。下架后分享立即失效，所有者无法修改或删除。
 
+## 文件安全扫描
+
+所有上传（网站发布、网站文件管理、网盘）在切换上线前都要经过 src/server/scanner.ts 的内置规则扫描。规则按文件内容判断，不只看扩展名：
+
+| 规则 | 网站 | 网盘 |
+| --- | --- | --- |
+| EICAR 病毒测试文件 | 拦截 | 拦截 |
+| 可执行程序文件头（PE、ELF、Mach-O、Java class），不论扩展名 | 拦截 | 拦截 |
+| 文件名含方向控制字符（U+202E 等，可把 .exe 伪装成 .txt） | 拦截 | 拦截 |
+| `#!` 脚本 | — | 拦截 |
+| Office 宏（OOXML 的 vbaProject.bin；OLE 文档的 VBA 工程） | — | 拦截 |
+| PDF 含 /JavaScript、/JS、/Launch、/EmbeddedFile、/RichMedia（含 #xx 转义和 FlateDecode 压缩流） | — | 拦截 |
+| 压缩包（zip、rar、tar、tar.gz，嵌套一层）内含可执行文件或脚本、加密压缩包；无法检查的 7z、cab 等 | — | 拦截 |
+| 光盘和磁盘镜像（iso、img、vhd、vhdx、vmdk、dmg） | — | 拦截 |
+| HTML、SVG 中的脚本、事件处理器、javascript: 链接、iframe、自动跳转 | 允许（在沙箱中运行） | 拦截 |
+
+- 被拦截时整次上传不生效，提示具体文件和原因；同时写入审计日志（action 为 `scan_blocked:<site|drive>:<原因>`）和服务日志。
+- 内置规则识别高风险类型，不识别具体病毒特征。需要病毒特征库时可在服务器上安装 ClamAV（clamav-daemon），然后在 /etc/hostpages/hostpages.env 中设置 `HOSTPAGES_CLAMD_SOCKET=/run/clamav/clamd.ctl`（或 `HOSTPAGES_CLAMD_HOST` 和 `HOSTPAGES_CLAMD_PORT`），重启服务即可。每个文件会再经 clamd 扫描；clamd 不可用时上传返回 503（失败即关闭）。ClamAV 常驻内存约 1～1.5 GB，目前未安装。
+- 扫描现有数据（只读，只输出报告，有发现时退出码为 1）：`ssh yihe-mes node /opt/hostpages/current/scan.mjs /var/lib/hostpages`
+
 ## 中英双语
 
 管理台、MES 登录确认页、网盘分享页和网站访问密码页都支持中文和英文。切换按钮是地球图标：管理台在侧边栏底部，其余页面在右上角。

@@ -68,6 +68,7 @@ export const EXACT: Record<string, string> = {
   "目标路径已存在同名文件或文件夹": "A file or folder already exists at the target path.",
   "不能删除首页 index.html": "The home page index.html can't be deleted.",
   "存在重复的文件路径": "Duplicate file path.",
+  "安全扫描服务暂不可用，请稍后重试": "The security scanning service is unavailable. Please try again later.",
   "请上传一个 zip 或 rar 压缩包": "Please upload a single zip or rar archive.",
   "压缩包中没有可发布的网页文件": "The archive contains no publishable web files.",
   "压缩包包含不安全的路径": "The archive contains an unsafe path.",
@@ -79,6 +80,16 @@ export const EXACT: Record<string, string> = {
   "仅支持 zip 和 rar 压缩包": "Only zip and rar archives are supported.",
   "无法保存上传文件": "The uploaded file couldn't be saved.",
 };
+
+import { REASONS } from "./scanner.ts";
+
+const REASON_EN = new Map<string, string>(Object.values(REASONS).map((reason) => [reason.zh, reason.en]));
+
+function scanReason(text: string): string {
+  const index = text.indexOf("：");
+  const [reason, detail] = index >= 0 ? [text.slice(0, index), text.slice(index + 1)] : [text, ""];
+  return (REASON_EN.get(reason) ?? reason) + (detail ? `: ${detail}` : "");
+}
 
 const LABELS: Record<string, string> = { 网站名称: "site name", 名称: "name", 备注名称: "display name" };
 
@@ -93,6 +104,7 @@ const PATTERNS: [RegExp, (...groups: string[]) => string][] = [
     (min, max) => `Passwords must be ${min}–${max} characters with no leading or trailing spaces.`],
   [/^请输入有效的(.+)（最多 (\d+) 字）$/, (label, max) => `Please enter a valid ${LABELS[label!] ?? label} (up to ${max} characters).`],
   [/^请选择一个文件或一个文件夹（最多 (\d+) 个文件）$/, (count) => `Please choose a file or a folder (up to ${count} files).`],
+  [/^安全扫描未通过：(.*)（([^（）]+)）$/s, (file, reason) => `Security scan failed: ${file} (${scanReason(reason!)}).`],
 ];
 
 export type Lang = "zh" | "en";

@@ -12,7 +12,7 @@ import { MAX_FILES, type AppEnv, type Ctx, type Services } from "./context.ts";
 import { attachment, listFiles, sendFile } from "./files.ts";
 import { PASSWORD_MAX, blockedName } from "../shared/rules.ts";
 import { openPassword, passwordField, passwordKey, sealPassword, verifyPassword } from "./passwords.ts";
-import { HttpError, abort, jsonFields, now, safeParts, textField } from "./http.ts";
+import { abort, jsonFields, now, safeParts, textField } from "./http.ts";
 import { qrPng, storageGuard, withStorageLock } from "./sites.ts";
 import { receiveUpload, syncDirectory, syncTree } from "./upload.ts";
 import { createZip } from "./zip.ts";
@@ -23,11 +23,6 @@ const FAILURES_PER_CLIENT = 10;
 const FAILURES_PER_SHARE = 100;
 const REMEMBERED_SHARES = 30;
 
-/** PE、ELF、Mach-O（含通用二进制和 Java class）以及 #! 脚本。 */
-const EXECUTABLE_MAGIC = [
-  [0x4d, 0x5a], [0x7f, 0x45, 0x4c, 0x46], [0xfe, 0xed, 0xfa, 0xce], [0xfe, 0xed, 0xfa, 0xcf],
-  [0xce, 0xfa, 0xed, 0xfe], [0xcf, 0xfa, 0xed, 0xfe], [0xca, 0xfe, 0xba, 0xbe], [0x23, 0x21],
-].map((bytes) => Buffer.from(bytes));
 
 interface DriveRow {
   id: number;
@@ -46,10 +41,6 @@ interface DriveRow {
   created_at: string;
   updated_at: string;
   login: string;
-}
-
-export function isExecutable(head: Buffer): boolean {
-  return EXECUTABLE_MAGIC.some((magic) => head.subarray(0, magic.length).equals(magic));
 }
 
 export function registerDrive(app: Hono<AppEnv>, services: Services): void {
@@ -124,9 +115,6 @@ export function registerDrive(app: Hono<AppEnv>, services: Services): void {
             if (blockedName(parts.at(-1)!)) abort(422, `网盘不接收可执行文件或脚本：${name}`);
             return parts;
           },
-          inspect(filename, head) {
-            if (isExecutable(head)) throw new HttpError(422, `文件内容为可执行程序或脚本，已拒绝：${filename}`);
-          },
         });
         const { fields, files, total } = upload;
         const mode = fields.get("mode");
@@ -139,6 +127,7 @@ export function registerDrive(app: Hono<AppEnv>, services: Services): void {
         const passwordHash = password ? passwordField(password) : null;
         const passwordSecret = password ? sealPassword(sealKey, password) : null;
         const name = textField(fields.get("name"), 100, "名称");
+        await services.scanner.scanTree(root, "drive", c.get("session").data.uid);
         syncTree(root);
         syncDirectory(driveRoot);
         const { itemId, actor } = db.write(() => {

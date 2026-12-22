@@ -179,6 +179,7 @@ case "$action" in
         install -d -m 0700 /etc/hostpages "$root/backups"
         # TypeScript 版：单文件服务端包（含全部依赖）与前端静态资源，服务器上无需 npm install。
         cp -- "$stage/server.mjs" "$stage/unrar.wasm" "$release/"
+        [[ ! -f "$stage/scan.mjs" ]] || cp -- "$stage/scan.mjs" "$release/"
         cp -a -- "$stage/static" "$release/"
         chown -R root:root "$release"
         find "$release" -type d -exec chmod 0755 {} +

@@ -8,6 +8,16 @@ for (const name of fs.readdirSync("static")) fs.copyFileSync(`static/${name}`, `
 // rar 解压所需的 WebAssembly，服务端从 server.mjs 同目录加载。
 fs.copyFileSync("node_modules/node-unrar-js/esm/js/unrar.wasm", "dist/unrar.wasm");
 
+// ESM 产物中补齐 CommonJS 依赖会用到的 require、__filename 和 __dirname（node-unrar-js 依赖 __dirname）。
+const SERVER_BANNER = {
+  js: "import { createRequire as __createRequire } from 'node:module';"
+    + " import { fileURLToPath as __fileURLToPath } from 'node:url';"
+    + " import { dirname as __pathDirname } from 'node:path';"
+    + " const require = __createRequire(import.meta.url);"
+    + " const __filename = __fileURLToPath(import.meta.url);"
+    + " const __dirname = __pathDirname(__filename);",
+};
+
 await build({
   entryPoints: ["src/server/main.ts"],
   outfile: "dist/server.mjs",
@@ -16,15 +26,20 @@ await build({
   target: "node24",
   format: "esm",
   external: ["pg-native"],
-  // ESM 产物中补齐 CommonJS 依赖会用到的 require、__filename 和 __dirname（node-unrar-js 依赖 __dirname）。
-  banner: {
-    js: "import { createRequire as __createRequire } from 'node:module';"
-      + " import { fileURLToPath as __fileURLToPath } from 'node:url';"
-      + " import { dirname as __pathDirname } from 'node:path';"
-      + " const require = __createRequire(import.meta.url);"
-      + " const __filename = __fileURLToPath(import.meta.url);"
-      + " const __dirname = __pathDirname(__filename);",
-  },
+  banner: SERVER_BANNER,
+  legalComments: "none",
+});
+
+// 只读扫描现有数据的命令行工具（与服务共用扫描规则）。
+await build({
+  entryPoints: ["src/server/scanCli.ts"],
+  outfile: "dist/scan.mjs",
+  bundle: true,
+  platform: "node",
+  target: "node24",
+  format: "esm",
+  external: ["pg-native"],
+  banner: SERVER_BANNER,
   legalComments: "none",
 });
 

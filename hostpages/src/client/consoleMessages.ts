@@ -110,8 +110,8 @@ export const consoleMessages = {
     en: "Without a password, anyone with the link can open the page; with one, visitors must enter it.",
   },
   managersBypass: {
-    zh: "所有者和管理员登录后免密。请先移除私密资料和密钥。",
-    en: " Owners and administrators who are signed in don't need the password. Remove private data and secrets first.",
+    zh: "所有者和管理员登录后免密。上传内容会经过安全扫描；请先移除私密资料和密钥。",
+    en: " Owners and administrators who are signed in don't need the password. Uploads are security-scanned; remove private data and secrets first.",
   },
   publishNewVersion: { zh: "发布新版本", en: "Publish new version" },
   publishSite: { zh: "发布网站", en: "Publish site" },
@@ -242,8 +242,8 @@ export const consoleMessages = {
   displayNamePlaceholder: { zh: "默认使用文件或文件夹名", en: "Defaults to the file or folder name" },
   enableShare: { zh: "开启分享链接", en: "Enable share link" },
   driveRules: {
-    zh: "不接收可执行程序、脚本和安装包（如 .exe、.sh、.js、.py、.apk、.dmg）。单次最多 100 MiB、{count} 个文件。开启分享后，持有链接（及密码）的人无需登录即可下载。",
-    en: "Executables, scripts and installers (such as .exe, .sh, .js, .py, .apk, .dmg) are not accepted. Up to 100 MiB and {count} files per upload. When sharing is on, anyone with the link (and password) can download without signing in.",
+    zh: "不接收可执行程序、脚本和安装包（如 .exe、.sh、.js、.py、.apk、.dmg）。单次最多 100 MiB、{count} 个文件。开启分享后，持有链接（及密码）的人无需登录即可下载。所有上传都会经过安全扫描，带宏的 Office 文档、含脚本的 PDF 和网页、内含程序的压缩包会被拒绝。",
+    en: "Executables, scripts and installers (such as .exe, .sh, .js, .py, .apk, .dmg) are not accepted. Up to 100 MiB and {count} files per upload. When sharing is on, anyone with the link (and password) can download without signing in. All uploads are security-scanned; Office files with macros, PDFs or web pages with scripts, and archives containing programs are rejected.",
   },
   upload: { zh: "上传", en: "Upload" },
   uploadDone: { zh: "上传完成。", en: "Upload complete." },

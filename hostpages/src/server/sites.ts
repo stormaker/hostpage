@@ -176,6 +176,7 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
         if (!fs.existsSync(index) || !fs.statSync(index).isFile() || fs.statSync(index).size === 0) {
           abort(422, "文件夹根目录必须有非空的 index.html");
         }
+        await services.scanner.scanTree(root, "site", user.id);
         const rawPassword = previous ? "" : upload.fields.get("password") ?? "";
         const password = rawPassword ? { hash: passwordField(rawPassword), secret: sealPassword(sealKey, rawPassword) } : null;
         syncTree(root);
@@ -303,6 +304,7 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
       let committed = false;
       try {
         const extra = (await prepare(root)) ?? {};
+        await services.scanner.scanTree(root, "site", user.id);
         const index = path.join(root, "index.html");
         if (!fs.existsSync(index) || !fs.statSync(index).isFile() || fs.statSync(index).size === 0) {
           abort(422, "文件夹根目录必须有非空的 index.html");

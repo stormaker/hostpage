@@ -186,7 +186,7 @@ async function extractZip(file: string, root: string, accept: (parts: string[]) 
 
 let wasm: ArrayBuffer | null = null;
 
-function unrarWasm(): ArrayBuffer {
+export function unrarWasm(): ArrayBuffer {
   if (wasm) return wasm;
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [path.join(here, "unrar.wasm")];

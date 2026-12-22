@@ -9,6 +9,8 @@ import { registerDrive } from "./drive.ts";
 import { HttpError, STATUS_TEXT, abort, now } from "./http.ts";
 import { localize, requestLang } from "./messages.ts";
 import { mesDirectory } from "./mesDirectory.ts";
+import { unrarWasm } from "./archive.ts";
+import { REASONS, clamdTarget, createScanner } from "./scanner.ts";
 import { mesIdentity, registerOAuth } from "./oauth.ts";
 import { Session, Signer, parseCookies, serializeCookie, type SessionData } from "./session.ts";
 import { registerSites } from "./sites.ts";
@@ -44,7 +46,18 @@ export function createApp(options: AppOptions = {}): { app: Hono<AppEnv>; servic
       search: directory.search, get: directory.get, ...options.mes,
     },
     storageLock: { busy: false },
+    scanner: createScanner({
+      wasm: unrarWasm,
+      clamd: clamdTarget(),
+      onBlocked: (finding, context, actorId) => {
+        console.warn(`security scan blocked ${context} upload by user ${actorId ?? "-"}: ${finding.path} (${finding.reason}${finding.detail ? ": " + finding.detail : ""})`);
+        db.run("INSERT INTO audit(actor_id,action,object_id) VALUES(?,?,NULL)", actorId ?? null,
+          `scan_blocked:${context}:${finding.reason}`);
+      },
+    }),
   };
+  if (clamdTarget()) console.log("ClamAV scanning enabled");
+  void REASONS;
   const app = new Hono<AppEnv>();
 
   function errorResponse(c: Ctx, error: HttpError): Response {
