@@ -10,8 +10,8 @@ import { HttpError, abort } from "./http.ts";
 export const MAX_CONTENT_LENGTH = 102 * 1024 * 1024;
 
 export interface UploadHandlers {
-  /** 根据原始文件名和已收到的表单字段返回存储相对路径；不合法时抛出 HttpError。 */
-  target(filename: string, fields: Map<string, string>): string[];
+  /** 根据原始文件名和已收到的表单字段返回存储相对路径；返回 null 表示跳过该文件；不合法时抛出 HttpError。 */
+  target(filename: string, fields: Map<string, string>): string[] | null;
   /** 检查每个文件的首个数据块（例如拒绝可执行文件）。 */
   inspect?(filename: string, head: Buffer): void;
 }
@@ -26,6 +26,8 @@ export interface UploadResult {
   fields: Map<string, string>;
   files: UploadedFile[];
   total: number;
+  /** 被 target 跳过的文件数。 */
+  skipped: number;
 }
 
 function syncPath(target: string): void {
@@ -69,6 +71,7 @@ export function receiveUpload(request: Request, root: string, handlers: UploadHa
   const files: UploadedFile[] = [];
   const writers: Promise<void>[] = [];
   let total = 0;
+  let skipped = 0;
   let failure: unknown = null;
   const fail = (error: unknown) => {
     failure ??= error instanceof HttpError ? error : new HttpError(422, "上传内容无法解析");
@@ -123,7 +126,7 @@ export function receiveUpload(request: Request, root: string, handlers: UploadHa
       settled = true;
       await Promise.allSettled(writers);
       if (failure) reject(failure);
-      else resolve({ fields, files, total });
+      else resolve({ fields, files, total, skipped });
     };
     parser.on("field", (name, value, info) => {
       if (info.valueTruncated || info.nameTruncated) fail(new HttpError(422, "表单字段过长"));
@@ -134,11 +137,16 @@ export function receiveUpload(request: Request, root: string, handlers: UploadHa
         stream.resume();
         return;
       }
-      let parts: string[];
+      let parts: string[] | null;
       try {
         parts = handlers.target(info.filename ?? "", fields);
       } catch (error) {
         fail(error);
+        stream.resume();
+        return;
+      }
+      if (!parts) {
+        skipped += 1;
         stream.resume();
         return;
       }

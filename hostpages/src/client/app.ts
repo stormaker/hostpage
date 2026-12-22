@@ -2,7 +2,7 @@
 import { $, bytes, html, shanghaiTime, type ApiError } from "./common.ts";
 import { consoleMessages } from "./consoleMessages.ts";
 import { LANG_HEADER, bindLangToggles, lang, langToggleHtml, onLangChange, translator } from "./i18n.ts";
-import { MAX_UPLOAD_BYTES, MAX_UPLOAD_FILES, PASSWORD_MAX, PASSWORD_MIN, blockedName } from "../shared/rules.ts";
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_FILES, PASSWORD_MAX, PASSWORD_MIN, blockedName, isJunkPath, isSiteFile } from "../shared/rules.ts";
 
 const t = translator(consoleMessages);
 
@@ -434,6 +434,7 @@ function siteEditor(site?: Site): void {
   bindModeSwitch(form);
   bindForm(form, async () => {
     const body = new FormData();
+    let localSkipped = 0;
     const mode = (form.elements.namedItem("mode") as RadioNodeList).value;
     const input = field(form, mode === "html" ? "html_file" : mode === "archive" ? "archive" : "folder");
     const files = Array.from(input.files ?? []);
@@ -451,9 +452,12 @@ function siteEditor(site?: Site): void {
     if (mode === "html" || mode === "archive") {
       body.append("files", files[0]!, files[0]!.name);
     } else {
-      const relativePaths = files.map((file) => file.webkitRelativePath.split("/").slice(1).join("/"));
-      if (!relativePaths.includes("index.html")) throw new Error(t("noIndexHtml"));
-      files.forEach((file, index) => body.append("files", file, relativePaths[index]));
+      // 跳过隐藏文件（如 macOS 自动生成的 .DS_Store）和网站不支持的类型，不上传。
+      const entries = files.map((file) => ({ file, path: file.webkitRelativePath.split("/").slice(1).join("/") }))
+        .filter((entry) => !isJunkPath(entry.path) && isSiteFile(entry.path));
+      localSkipped = files.length - entries.length;
+      if (!entries.some((entry) => entry.path === "index.html")) throw new Error(t("noIndexHtml"));
+      for (const entry of entries) body.append("files", entry.file, entry.path);
     }
     const wrapper = $("#upload-progress");
     wrapper.hidden = false;
@@ -465,7 +469,8 @@ function siteEditor(site?: Site): void {
       const path = site ? "sites/" + encodeURIComponent(site.id) + "/publish" : "sites";
       const result = await upload<{ site: Site; skipped?: number }>(path, body, progress,
         mode === "archive" ? t("unpacking") : t("uploadedPublishing"));
-      notice(result.skipped ? t("publishedSkipped", { count: result.skipped }) : t("sitePublished"));
+      const skipped = (result.skipped ?? 0) + localSkipped;
+      notice(skipped ? t("publishedSkipped", { count: skipped }) : t("sitePublished"));
       if (navToken === navigation && main().contains(form)) siteDetails(result.site);
     } finally {
       wrapper.hidden = true;
@@ -730,12 +735,15 @@ function fileAction(site: Site, files: SiteFile[], action: string, path: string)
         + folderOptions(files)
         + '<label class="field"><span>' + t("chooseSiteFiles") + '</span><input type="file" name="files" multiple required></label>',
       t("uploadSiteFiles"), async (data) => {
-        const chosen = data.getAll("files").filter((value): value is File => value instanceof File && value.name !== "");
+        const all = data.getAll("files").filter((value): value is File => value instanceof File && value.name !== "");
+        const chosen = all.filter((file) => !isJunkPath(file.name));
         if (!chosen.length) throw new Error(t("chooseFiles"));
         const body = new FormData();
         body.append("dir", String(data.get("dir") ?? "").trim());
         for (const file of chosen) body.append("files", file, file.name);
-        afterFileChange(await apiForm<{ site: Site; files: SiteFile[] }>(base, body), t("siteFilesUploaded"));
+        const result = await apiForm<{ site: Site; files: SiteFile[]; skipped?: number }>(base, body);
+        const skipped = (result.skipped ?? 0) + all.length - chosen.length;
+        afterFileChange(result, skipped ? t("siteFilesUploadedSkipped", { count: skipped }) : t("siteFilesUploaded"));
       });
       return;
     case "new":

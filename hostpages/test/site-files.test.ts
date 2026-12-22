@@ -64,6 +64,12 @@ test("upload into a folder overwrites files; move and delete keep index.html", a
   assert.equal((await h.publisher.change("POST", `sites/${siteId}/files`, {
     body: form([["dir", ""], ["files", ["x", "evil.exe"]]]),
   })).status, 422);
+  const withJunk = await h.publisher.change("POST", `sites/${siteId}/files`, {
+    body: form([["dir", "css"], ["files", ["junk", ".DS_Store"]], ["files", ["q{}", "c.css"]]]),
+  });
+  assert.equal(withJunk.status, 200);
+  assert.equal((await json(withJunk)).skipped, 1);
+  assert.equal((await page("/link/files-site/css/.DS_Store")), "404 Not Found");
 
   const moved = await h.publisher.change("POST", `sites/${siteId}/files/move`, { json: { from: "img/logo.png", to: "assets/logo.png" } });
   assert.equal(moved.status, 200);

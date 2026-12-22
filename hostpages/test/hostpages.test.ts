@@ -147,6 +147,25 @@ test("folder publish is public without a password and failed update keeps the ol
   assert.equal((await h.publisher.get("/link/folder-site/")).status, 404);
 });
 
+test("folder publish skips hidden files such as .DS_Store and unsupported types", async () => {
+  const result = await h.publisher.change("POST", "sites", {
+    body: form([["slug", "mac-folder"], ["name", "Mac"], ["mode", "folder"],
+      ["files", ["<h1>mac</h1>", "index.html"]], ["files", ["junk", ".DS_Store"]], ["files", ["junk", "img/.DS_Store"]],
+      ["files", ["ref: x", ".git/HEAD"]], ["files", ["# notes", "README.md"]], ["files", ["p{}", "css/a.css"]]]),
+  });
+  assert.equal(result.status, 201, await result.clone().text());
+  const body = await json(result);
+  assert.equal(body.skipped, 4);
+  const site = body.site;
+  const files = (await json(await h.publisher.get(`/link/_api/sites/${site.id}/files`))).files;
+  assert.deepEqual(files.map((file: { path: string }) => file.path), ["css/a.css", "index.html"]);
+  // 只有隐藏文件、没有首页时仍然报错。
+  const empty = await h.publisher.change("POST", "sites", {
+    body: form([["slug", "only-junk"], ["name", "J"], ["mode", "folder"], ["files", ["junk", ".DS_Store"]]]),
+  });
+  assert.equal(empty.status, 422);
+});
+
 test("password-protected site: lock page, unlock, asset grant, change and clear", async () => {
   const created = await h.publisher.change("POST", "sites", {
     body: form([["slug", "secret-site"], ["name", "内部周报"], ["password", "pass-1234"], ["mode", "folder"],

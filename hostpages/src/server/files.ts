@@ -2,17 +2,7 @@
 import fs from "node:fs";
 import { Readable } from "node:stream";
 
-export const MIME: Record<string, string> = {
-  ".html": "text/html", ".htm": "text/html", ".css": "text/css",
-  ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json",
-  ".txt": "text/plain", ".svg": "image/svg+xml", ".png": "image/png",
-  ".jpeg": "image/jpeg", ".jpg": "image/jpeg", ".gif": "image/gif",
-  ".webp": "image/webp", ".avif": "image/avif", ".ico": "image/x-icon",
-  ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf",
-  ".otf": "font/otf", ".mp4": "video/mp4", ".webm": "video/webm",
-  ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
-  ".wasm": "application/wasm", ".webmanifest": "application/manifest+json",
-};
+export { SITE_MIME as MIME } from "../shared/rules.ts";
 
 export { suffix } from "../shared/rules.ts";
 

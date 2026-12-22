@@ -10,7 +10,7 @@ import type { Database } from "./db.ts";
 import { MIME, attachment, listFiles, sendFile, suffix, treeSize, withCharset } from "./files.ts";
 import { abort, jsonFields, now, safeParts, textField } from "./http.ts";
 import { openPassword, passwordField, passwordFingerprint, passwordKey, sealPassword, verifyPassword } from "./passwords.ts";
-import { PASSWORD_MAX } from "../shared/rules.ts";
+import { PASSWORD_MAX, isJunkPath, isSiteFile } from "../shared/rules.ts";
 import { parseCookies, serializeCookie, type Identity } from "./session.ts";
 import { receiveUpload, syncDirectory, syncTree } from "./upload.ts";
 import { extractArchive } from "./archive.ts";
@@ -150,8 +150,10 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
               if (received > 1 || ![".htm", ".html"].includes(suffix(filename))) abort(422, "单文件发布仅支持一个 HTML 文件");
               return ["index.html"];
             }
+            // 文件夹上传：跳过隐藏文件（如 .DS_Store）和网站不支持的类型，只拒绝无法表示的路径。
+            if (isJunkPath(filename) || !isSiteFile(filename)) return null;
             const parts = safeParts(filename);
-            if (!parts || !MIME[suffix(filename)]) abort(422, `不支持的静态文件或路径：${filename}`);
+            if (!parts) abort(422, `不支持的静态文件或路径：${filename}`);
             return parts;
           },
         });
@@ -160,7 +162,7 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
           abort(422, "请选择 HTML 文件或静态项目文件夹");
         }
         let size = upload.total;
-        let skipped = 0;
+        let skipped = upload.skipped;
         if (mode === "archive") {
           // 压缩包先落在版本目录下的隐藏文件中，解压到同一目录后删除（解压会跳过隐藏文件，不会冲突）。
           const archive = path.join(root, ARCHIVE_UPLOAD);
@@ -168,7 +170,7 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
           fs.rmSync(archive);
           if (!result.files) abort(422, "压缩包中没有可发布的网页文件");
           size = result.total;
-          skipped = result.skipped;
+          skipped += result.skipped;
         }
         const index = path.join(root, "index.html");
         if (!fs.existsSync(index) || !fs.statSync(index).isFile() || fs.statSync(index).size === 0) {
@@ -289,7 +291,7 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
   }
 
   async function editVersion(c: Ctx, siteId: number, action: string,
-    prepare: (root: string) => Promise<void> | void): Promise<Response> {
+    prepare: (root: string) => Promise<Record<string, unknown> | void> | Record<string, unknown> | void): Promise<Response> {
     const { user, site: previous } = fileReader(c, siteId);
     checkFileEditor(user, previous);
     return withStorageLock(services, async () => {
@@ -300,7 +302,7 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
       fs.cpSync(path.join(releases, previous.version), root, { recursive: true });
       let committed = false;
       try {
-        await prepare(root);
+        const extra = (await prepare(root)) ?? {};
         const index = path.join(root, "index.html");
         if (!fs.existsSync(index) || !fs.statSync(index).isFile() || fs.statSync(index).size === 0) {
           abort(422, "文件夹根目录必须有非空的 index.html");
@@ -322,7 +324,7 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
           return actor;
         });
         committed = true;
-        return c.json({ site: siteView(siteRecord(siteId, actor)), files: listFiles(root) });
+        return c.json({ ...extra, site: siteView(siteRecord(siteId, actor)), files: listFiles(root) });
       } finally {
         if (!committed) fs.rmSync(root, { recursive: true, force: true });
       }
@@ -385,6 +387,7 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
           target(filename, fields) {
             const dir = (fields.get("dir") ?? "").trim().replace(/^\/+|\/+$/g, "");
             const base = filename.replace(/\\/g, "/").split("/").pop() ?? "";
+            if (isJunkPath(base)) return null;
             return allowedFile(sitePath(dir ? `${dir}/${base}` : base));
           },
         });
@@ -394,6 +397,7 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
         } catch {
           abort(422, "存在重复的文件路径");
         }
+        return { skipped: upload.skipped };
       } finally {
         fs.rmSync(staging, { recursive: true, force: true });
       }
