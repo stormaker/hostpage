@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-Hans">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>HostPages · 壹禾MES 登录</title>
+  <title>HostPages · 壹禾MES 登录 / Sign in</title>
   <link rel="stylesheet" href="/link/_static/app.css">
   <script defer src="/link/_static/oauth.js"></script>
 </head>
@@ -11,20 +11,21 @@
   <main class="login-shell">
     <section class="login-brand">
       <div class="brand">HostPages</div>
-      <h1>静态网页托管</h1>
-      <p>发布 HTML 网页和前端项目，上传文件并通过链接分享。</p>
+      <h1 data-i18n="headline">网页托管与网盘</h1>
+      <p data-i18n="tagline">发布 HTML 网页和前端项目，上传文件并通过链接分享。</p>
     </section>
     <section class="login-panel" aria-labelledby="auth-title">
+      <div class="login-toolbar"><button type="button" class="lang-toggle" id="lang-toggle" hidden></button></div>
       <div class="panel auth-panel">
         <div class="auth-heading">
-          <h2 id="auth-title">使用壹禾MES 登录</h2>
-          <p class="muted">HostPages 将验证你当前的壹禾MES 登录身份。</p>
+          <h2 id="auth-title" data-i18n="title">使用壹禾MES 登录</h2>
+          <p class="muted" data-i18n="intro">HostPages 将验证你当前的壹禾MES 登录身份。</p>
         </div>
         <p class="auth-status" id="auth-status" role="status"></p>
-        <button id="continue-auth" class="button primary" type="button">继续登录 HostPages</button>
+        <button id="continue-auth" class="button primary" type="button" data-i18n="continue">继续登录 HostPages</button>
         <div class="auth-links">
-          <a href="/login" target="_blank" rel="noopener">打开壹禾MES 登录</a>
-          <a href="/link/">返回 HostPages</a>
+          <a href="/login" target="_blank" rel="noopener" data-i18n="openMes">打开壹禾MES 登录</a>
+          <a href="/link/" data-i18n="backHome">返回 HostPages</a>
         </div>
       </div>
     </section>

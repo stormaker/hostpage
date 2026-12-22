@@ -122,6 +122,11 @@ dialog .actions { justify-content: flex-end; }
 .lang-toggle:hover { border-color: #8ca2d1; background: #f8faff; }
 .lang-toggle svg { color: var(--primary); }
 .lock-hint { margin-bottom: 14px; }
+.login-panel { position: relative; }
+.login-toolbar { position: absolute; top: 18px; right: 20px; }
+.sidebar .lang-toggle.side-lang { align-self: flex-start; justify-self: start; margin: 0 12px 8px; background: transparent; border-color: #35496b; color: var(--nav-text); }
+.sidebar .lang-toggle.side-lang:hover { color: #fff; background: #22355a; }
+.sidebar .lang-toggle.side-lang svg { color: #9ab0fa; }
 .share-title { font-size: clamp(1.35rem, 3vw, 1.8rem); overflow-wrap: anywhere; margin-bottom: 4px; }
 .share-actions { margin-bottom: 14px; }
 .share-shell .notice { margin-bottom: 12px; }

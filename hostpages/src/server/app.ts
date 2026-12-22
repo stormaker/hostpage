@@ -7,6 +7,7 @@ import { SESSION_COOKIE, SESSION_SECONDS, loadConfig, type AppEnv, type Config, 
 import { Database } from "./db.ts";
 import { registerDrive } from "./drive.ts";
 import { HttpError, STATUS_TEXT, abort, now } from "./http.ts";
+import { localize, requestLang } from "./messages.ts";
 import { mesDirectory } from "./mesDirectory.ts";
 import { mesIdentity, registerOAuth } from "./oauth.ts";
 import { Session, Signer, parseCookies, serializeCookie, type SessionData } from "./session.ts";
@@ -48,7 +49,8 @@ export function createApp(options: AppOptions = {}): { app: Hono<AppEnv>; servic
 
   function errorResponse(c: Ctx, error: HttpError): Response {
     if (c.req.path.startsWith("/link/_api/")) {
-      return c.json(error.code ? { error: error.message, code: error.code } : { error: error.message }, error.status as 400);
+      const message = localize(error.message, requestLang(c.req.header("X-HostPages-Lang")));
+      return c.json(error.code ? { error: message, code: error.code } : { error: message }, error.status as 400);
     }
     if (error.status === 401 && c.req.header("Sec-Fetch-Mode") === "navigate") return c.redirect("/link/", 302);
     return c.text(`${error.status} ${STATUS_TEXT[error.status] ?? "Error"}`, error.status as 400);

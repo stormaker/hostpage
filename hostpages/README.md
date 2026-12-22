@@ -32,9 +32,15 @@ OAuth2 适配器使用一个固定注册的 HostPages 客户端。授权码和�
 - 文件夹支持逐个下载和打包下载（ZIP）。下载一律以附件形式返回 application/octet-stream，浏览器不会直接渲染或执行。
 - 管理员可以下架或删除任意网盘内容。下架后分享立即失效，所有者无法修改或删除。
 
-## 对外页面的中英双语
+## 中英双语
 
-网盘分享页（/link/_share/…）和网站访问密码页支持中文和英文，右上角的地球图标用于切换。默认跟随访客的浏览器语言（中文浏览器显示中文，其余显示英文）；手动切换后，选择保存在浏览器的 localStorage 里（hostpages-lang），两个页面共用。对外接口的错误附带 code 字段（share_not_found、site_not_found、password_required、password_incorrect、too_many_attempts、file_not_found），页面按当前语言显示对应提示。文件名、分享名称和网页内容按原样显示，不翻译。文案位于 src/client/i18n.ts、share.ts 和 siteLock.ts。管理台目前仅有中文。
+管理台、MES 登录确认页、网盘分享页和网站访问密码页都支持中文和英文。切换按钮是地球图标：管理台在侧边栏底部，其余页面在右上角。
+
+- 默认跟随浏览器语言（中文浏览器显示中文，其余显示英文）。手动切换后，选择保存在浏览器 localStorage 的 hostpages-lang 中，所有页面共用。
+- 前端每次请求都带 X-HostPages-Lang 头，服务端按它返回中文或英文的错误提示（对照表在 src/server/messages.ts）。对外接口的错误还附带 code 字段，供分享页和密码页使用。
+- 新增服务端提示时，要在 messages.ts 里补上英文；测试会检查所有固定提示都有英文版。
+- 前端文案：管理台在 src/client/consoleMessages.ts，对外页面在 share.ts、siteLock.ts 和 oauth.ts。
+- 文件名、网站名称、用户名和网页内容按原样显示，不翻译。在编辑表单里切换语言时，表单会重新加载，已填写的内容需要重新填写。
 
 ## 运行约束
 

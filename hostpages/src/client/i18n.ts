@@ -87,10 +87,15 @@ export function errorText(failure: unknown): string {
   return failure instanceof ApiFailure ? failure.localized() : common("network");
 }
 
+/** 请求头：告诉服务端用哪种语言返回提示。 */
+export const LANG_HEADER = "X-HostPages-Lang";
+
 export async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(url, { credentials: "same-origin", ...init });
+    const headers = new Headers(init.headers);
+    headers.set(LANG_HEADER, current);
+    response = await fetch(url, { credentials: "same-origin", ...init, headers });
   } catch {
     throw new ApiFailure(0);
   }
@@ -114,4 +119,19 @@ export function mountLangToggle(button: HTMLButtonElement): void {
   onLangChange(paint);
   paint();
   button.hidden = false;
+}
+
+/** 管理台等整页重绘的界面使用：返回切换按钮 HTML，点击由 bindLangToggles 统一处理。 */
+export function langToggleHtml(extraClass = ""): string {
+  return '<button type="button" class="lang-toggle ' + extraClass + '" data-lang-toggle aria-label="' + common("switchTo")
+    + '" title="' + common("switchTo") + '">' + GLOBE + '<span class="lang-label">' + common("target") + "</span></button>";
+}
+
+let delegated = false;
+export function bindLangToggles(): void {
+  if (delegated) return;
+  delegated = true;
+  document.addEventListener("click", (event) => {
+    if ((event.target as Element | null)?.closest?.("[data-lang-toggle]")) setLang(current === "zh" ? "en" : "zh");
+  });
 }
