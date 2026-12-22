@@ -468,8 +468,8 @@ function siteEditor(site?: Site): void {
   });
 }
 
-function siteDetails(site: Site): void {
-  rerender = () => siteDetails(site);
+function siteDetails(site: Site, files?: SiteFile[]): void {
+  rerender = () => siteDetails(site, files);
   const user = me();
   const admin = user.role === "admin";
   const canEdit = user.can_publish && user.id === site.owner_id;
@@ -509,8 +509,10 @@ function siteDetails(site: Site): void {
     + "</section>"
     + (ownerActions || adminActions
       ? '<section class="panel"><div class="section-header"><h2>' + t("siteSettings") + '</h2></div><div class="actions">'
-        + ownerActions + adminActions + "</div></section>" : "");
+        + ownerActions + adminActions + "</div></section>" : "")
+    + '<section class="panel" id="site-files"></section>';
   if (site.password && live) $("#site-password").textContent = site.password;
+  void siteFilesPanel(site, files);
   $("#back-sites").addEventListener("click", () => void navigate("sites"));
   for (const button of main().querySelectorAll<HTMLButtonElement>("[data-site-action]")) {
     button.addEventListener("click", () => siteAction(site, button.dataset.siteAction ?? ""));
@@ -592,6 +594,171 @@ function siteAction(site: Site, action: string): void {
     siteDetails(result.site);
     notice(t("siteStateUpdated"));
   });
+}
+
+// ---------------------------------------------------------------- 网站文件管理
+
+interface SiteFile {
+  path: string;
+  size: number;
+}
+
+const TEXT_FILE = /\.(html?|css|m?js|json|txt|svg|webmanifest)$/i;
+
+/** 提交 multipart 表单（带 CSRF 和语言头）。 */
+async function apiForm<T>(path: string, body: FormData): Promise<T> {
+  const response = await fetch(apiRoot + path, {
+    method: "POST", body, credentials: "same-origin",
+    headers: { Accept: "application/json", "X-CSRF-Token": view.csrf, [LANG_HEADER]: lang() },
+  });
+  const data = await response.json().catch(() => null) as (T & ApiError) | null;
+  if (!response.ok) throw new Error(data?.error || t("requestFailed", { status: response.status }));
+  return data as T;
+}
+
+function canEditFiles(site: Site): boolean {
+  const user = me();
+  return user.role === "admin" || (user.id === site.owner_id && user.can_publish && site.state !== "suspended");
+}
+
+/** 渲染文件区；files 为空时向服务端读取。 */
+async function siteFilesPanel(site: Site, files?: SiteFile[]): Promise<void> {
+  const panel = document.querySelector<HTMLElement>("#site-files");
+  if (!panel) return;
+  const editable = canEditFiles(site);
+  if (!files) {
+    panel.innerHTML = '<p class="muted">' + t("loadingFiles") + "</p>";
+    try {
+      files = (await api<{ files: SiteFile[] }>("sites/" + encodeURIComponent(site.id) + "/files")).files;
+    } catch (error) {
+      panel.innerHTML = '<p class="form-error" role="alert">' + html((error as Error).message) + "</p>";
+      return;
+    }
+    if (!panel.isConnected) return;
+  }
+  const list = files;
+  const total = list.reduce((sum, file) => sum + file.size, 0);
+  panel.innerHTML = '<div class="section-header"><div><h2>' + t("siteFiles") + '</h2><p class="muted">'
+    + html(t("siteFilesSummary", { count: list.length, size: bytes(total) })) + "</p></div>"
+    + '<div class="actions"><input class="filter" id="filter-site-files" type="search" aria-label="' + t("searchSiteFiles")
+    + '" placeholder="' + t("searchSiteFiles") + '">'
+    + (editable ? '<button type="button" class="button" data-files-action="new">' + t("newTextFile") + "</button>"
+      + '<button type="button" class="button primary" data-files-action="upload">' + t("uploadSiteFiles") + "</button>" : "")
+    + "</div></div>"
+    + '<p class="muted files-intro">' + (editable ? t("siteFilesIntro") : t("readOnlyFiles")) + "</p>"
+    + '<div id="site-file-rows"></div>';
+  const filter = $<HTMLInputElement>("#filter-site-files", panel);
+  const rows = $("#site-file-rows", panel);
+  const base = "sites/" + encodeURIComponent(site.id) + "/files";
+  function paint(): void {
+    const query = filter.value.trim().toLowerCase();
+    const results = list.filter((file) => file.path.toLowerCase().includes(query));
+    if (!results.length) {
+      rows.innerHTML = '<p class="empty">' + t("noMatchingSiteFiles") + "</p>";
+      return;
+    }
+    rows.innerHTML = '<div class="table-wrap"><table><thead><tr><th scope="col">' + t("colPath") + '</th><th scope="col">' + t("size")
+      + '</th><th scope="col" class="right">' + t("actions") + "</th></tr></thead><tbody>"
+      + results.map((file) => {
+        const index = file.path === "index.html";
+        const raw = apiRoot + base + "/raw?" + new URLSearchParams({ path: file.path });
+        return '<tr><td class="name"><code class="file-path">' + html(file.path) + "</code>"
+          + (index ? '<span class="badge">' + t("homePage") + "</span>" : "") + "</td><td>" + html(bytes(file.size)) + "</td>"
+          + '<td class="right"><div class="row-actions">'
+          + '<a class="button compact" href="' + html(raw) + '">' + t("download") + "</a>"
+          + (editable && TEXT_FILE.test(file.path)
+            ? '<button type="button" class="button compact" data-file-action="edit" data-path="' + html(file.path) + '">' + t("editFile") + "</button>" : "")
+          + (editable ? '<button type="button" class="button compact" data-file-action="move" data-path="' + html(file.path) + '">'
+            + t("moveFile") + "</button>" : "")
+          + (editable && !index ? '<button type="button" class="button compact danger" data-file-action="delete" data-path="'
+            + html(file.path) + '">' + t("delete") + "</button>" : "")
+          + "</div></td></tr>";
+      }).join("") + "</tbody></table></div>";
+    for (const button of rows.querySelectorAll<HTMLButtonElement>("[data-file-action]")) {
+      button.addEventListener("click", () => fileAction(site, list, button.dataset.fileAction ?? "", button.dataset.path ?? ""));
+    }
+  }
+  filter.addEventListener("input", paint);
+  for (const button of panel.querySelectorAll<HTMLButtonElement>("[data-files-action]")) {
+    button.addEventListener("click", () => fileAction(site, list, button.dataset.filesAction ?? "", ""));
+  }
+  paint();
+}
+
+function folderOptions(files: SiteFile[]): string {
+  const folders = new Set<string>();
+  for (const file of files) {
+    const parts = file.path.split("/").slice(0, -1);
+    for (let depth = 1; depth <= parts.length; depth += 1) folders.add(parts.slice(0, depth).join("/"));
+  }
+  return '<datalist id="site-folders">' + [...folders].sort().map((folder) => '<option value="' + html(folder) + '">').join("") + "</datalist>";
+}
+
+/** 修改成功后用服务端返回的站点和文件列表刷新详情页。 */
+function afterFileChange(result: { site: Site; files: SiteFile[] }, message: string): void {
+  siteDetails(result.site, result.files);
+  notice(message);
+}
+
+function textEditor(title: string, path: string, content: string, site: Site, files: SiteFile[], creating: boolean): void {
+  const dialog = openDialog(title, (creating
+    ? '<label class="field"><span>' + t("filePath") + '</span><input name="path" required maxlength="500" list="site-folders" '
+      + 'spellcheck="false" placeholder="about.html"><small>' + t("filePathHint") + "</small></label>" + folderOptions(files)
+    : "")
+    + '<label class="field"><span>' + t("fileContent") + '</span><textarea name="content" class="code-editor" spellcheck="false" '
+    + 'rows="22"></textarea></label>', t("saveAndPublish"), async (data) => {
+    const target = creating ? String(data.get("path")).trim() : path;
+    const result = await api<{ site: Site; files: SiteFile[] }>("sites/" + encodeURIComponent(site.id) + "/files/content", "PUT",
+      { path: target, content: String(data.get("content")) });
+    afterFileChange(result, t("fileSaved"));
+  });
+  dialog.classList.add("wide");
+  $<HTMLTextAreaElement>("textarea", dialog).value = content;
+}
+
+function fileAction(site: Site, files: SiteFile[], action: string, path: string): void {
+  const base = "sites/" + encodeURIComponent(site.id) + "/files";
+  switch (action) {
+    case "upload":
+      openDialog(t("uploadSiteFiles"), '<label class="field"><span>' + t("targetFolder") + '</span><input name="dir" maxlength="400" '
+        + 'list="site-folders" spellcheck="false" placeholder="/"><small>' + t("targetFolderHint") + "</small></label>"
+        + folderOptions(files)
+        + '<label class="field"><span>' + t("chooseSiteFiles") + '</span><input type="file" name="files" multiple required></label>',
+      t("uploadSiteFiles"), async (data) => {
+        const chosen = data.getAll("files").filter((value): value is File => value instanceof File && value.name !== "");
+        if (!chosen.length) throw new Error(t("chooseFiles"));
+        const body = new FormData();
+        body.append("dir", String(data.get("dir") ?? "").trim());
+        for (const file of chosen) body.append("files", file, file.name);
+        afterFileChange(await apiForm<{ site: Site; files: SiteFile[] }>(base, body), t("siteFilesUploaded"));
+      });
+      return;
+    case "new":
+      textEditor(t("newTextFile"), "", "", site, files, true);
+      return;
+    case "edit":
+      void api<{ content: string }>(base + "/content?" + new URLSearchParams({ path }))
+        .then((result) => textEditor(t("editFileTitle", { path }), path, result.content, site, files, false))
+        .catch((error: Error) => notice(error.message));
+      return;
+    case "move": {
+      const dialog = openDialog(t("moveFileTitle"), '<label class="field"><span>' + t("newPath") + '</span><input name="to" required '
+        + 'maxlength="500" list="site-folders" spellcheck="false"><small>' + t("filePathHint") + "</small></label>" + folderOptions(files),
+      t("save"), async (data) => {
+        const result = await api<{ site: Site; files: SiteFile[] }>(base + "/move", "POST", { from: path, to: String(data.get("to")).trim() });
+        afterFileChange(result, t("fileMoved"));
+      });
+      $<HTMLInputElement>("input[name=to]", dialog).value = path;
+      return;
+    }
+    case "delete":
+      openDialog(t("delete"), "<p>" + html(t("deleteFileText", { path })) + "</p>", t("delete"), async () => {
+        const result = await api<{ site: Site; files: SiteFile[] }>(base + "?" + new URLSearchParams({ path }), "DELETE");
+        afterFileChange(result, t("fileDeleted"));
+      }, true);
+      return;
+    default:
+  }
 }
 
 // ---------------------------------------------------------------- 网盘

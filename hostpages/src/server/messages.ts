@@ -58,6 +58,17 @@ export const EXACT: Record<string, string> = {
   "请选择要上传的文件": "Please choose files to upload.",
   "账号没有发布权限": "This account doesn't have publishing permission.",
   "需要管理员权限": "Administrator permission required.",
+  "文件路径无效（各级名称不能以 . 开头或包含控制字符）": "Invalid file path (names can't start with \".\" or contain control characters).",
+  "网站已被管理员下架，无法修改": "The site is suspended by an administrator and can't be changed.",
+  "该文件不是可在线编辑的文本文件": "This file type can't be edited online.",
+  "文件过大，无法在线编辑（最大 900 KiB）": "The file is too large to edit online (900 KiB max).",
+  "文件不是 UTF-8 文本，无法在线编辑": "The file isn't UTF-8 text and can't be edited online.",
+  "请提交文件内容": "Please provide the file content.",
+  "新路径与原路径相同": "The new path is the same as the current one.",
+  "目标路径已存在同名文件或文件夹": "A file or folder already exists at the target path.",
+  "不能删除首页 index.html": "The home page index.html can't be deleted.",
+  "存在重复的文件路径": "Duplicate file path.",
+  "无法保存上传文件": "The uploaded file couldn't be saved.",
 };
 
 const LABELS: Record<string, string> = { 网站名称: "site name", 名称: "name", 备注名称: "display name" };

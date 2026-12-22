@@ -5,9 +5,9 @@ import path from "node:path";
 import type { Hono } from "hono";
 import QRCode from "qrcode";
 import { audit, csrfToken, currentUser, requireUser, type User } from "./auth.ts";
-import { ASSET_COOKIE, MAX_BYTES, type AppEnv, type Ctx, type Services } from "./context.ts";
+import { ASSET_COOKIE, MAX_BYTES, MAX_FILES, type AppEnv, type Ctx, type Services } from "./context.ts";
 import type { Database } from "./db.ts";
-import { MIME, sendFile, suffix, treeSize, withCharset } from "./files.ts";
+import { MIME, attachment, listFiles, sendFile, suffix, treeSize, withCharset } from "./files.ts";
 import { abort, jsonFields, now, safeParts, textField } from "./http.ts";
 import { openPassword, passwordField, passwordFingerprint, passwordKey, sealPassword, verifyPassword } from "./passwords.ts";
 import { PASSWORD_MAX } from "../shared/rules.ts";
@@ -223,6 +223,189 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
       return user;
     });
     return c.json({ site: siteView(siteRecord(siteId, user)) });
+  });
+
+  // ---- 站点文件管理：所有者（有发布权限）和管理员可查看、上传、编辑、重命名、删除单个文件。
+  // 每次修改都复制当前版本生成新版本，校验通过后在事务中切换；失败时线上版本不变。----
+
+  const TEXT_SUFFIXES = new Set([".html", ".htm", ".css", ".js", ".mjs", ".json", ".txt", ".svg", ".webmanifest"]);
+  const MAX_TEXT_BYTES = 900 * 1024;
+
+  /** 读取权限：所有者或管理员。 */
+  function fileReader(c: Ctx, siteId: number): { user: User; site: SiteRow } {
+    const user = requireUser(c, services);
+    return { user, site: siteRecord(siteId, user) };
+  }
+
+  /** 修改权限：管理员，或有发布权限的所有者（站点未被下架）。 */
+  function checkFileEditor(user: User, site: SiteRow): void {
+    if (user.role === "admin") return;
+    if (!user.can_publish) abort(403, "账号没有发布权限");
+    if (site.state === "suspended") abort(409, "网站已被管理员下架，无法修改");
+  }
+
+  function sitePath(value: unknown): string[] {
+    const parts = typeof value === "string" ? safeParts(value.trim()) : null;
+    if (!parts) abort(422, "文件路径无效（各级名称不能以 . 开头或包含控制字符）");
+    return parts;
+  }
+
+  function allowedFile(parts: string[]): string[] {
+    if (!MIME[suffix(parts.at(-1)!)]) abort(422, `不支持的静态文件或路径：${parts.join("/")}`);
+    return parts;
+  }
+
+  function existingFile(root: string, parts: string[]): string {
+    const file = path.join(root, ...parts);
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) abort(404, "文件不存在");
+    return file;
+  }
+
+  function removeEmptyParents(root: string, parts: string[]): void {
+    for (let depth = parts.length - 1; depth > 0; depth -= 1) {
+      const folder = path.join(root, ...parts.slice(0, depth));
+      if (fs.readdirSync(folder).length) return;
+      fs.rmdirSync(folder);
+    }
+  }
+
+  async function editVersion(c: Ctx, siteId: number, action: string,
+    prepare: (root: string) => Promise<void> | void): Promise<Response> {
+    const { user, site: previous } = fileReader(c, siteId);
+    checkFileEditor(user, previous);
+    return withStorageLock(services, async () => {
+      cleanupReleases();
+      storageGuard(services);
+      const version = randomBytes(24).toString("hex");
+      const root = path.join(releases, version);
+      fs.cpSync(path.join(releases, previous.version), root, { recursive: true });
+      let committed = false;
+      try {
+        await prepare(root);
+        const index = path.join(root, "index.html");
+        if (!fs.existsSync(index) || !fs.statSync(index).isFile() || fs.statSync(index).size === 0) {
+          abort(422, "文件夹根目录必须有非空的 index.html");
+        }
+        const entries = listFiles(root);
+        if (entries.length > MAX_FILES) abort(422, `一次最多上传 ${MAX_FILES} 个文件`);
+        const size = entries.reduce((sum, entry) => sum + entry.size, 0);
+        if (size > MAX_BYTES) abort(413, "每次上传最多 100 MiB");
+        syncTree(root);
+        syncDirectory(releases);
+        const actor = db.write(() => {
+          const actor = requireUser(c, services);
+          const fresh = siteRecord(siteId, actor);
+          checkFileEditor(actor, fresh);
+          if (fresh.revision !== previous.revision || fresh.version !== previous.version) abort(409, "网站状态已变更，请刷新后重试");
+          db.run("INSERT INTO releases(site_id,version,size) VALUES(?,?,?)", siteId, version, size);
+          db.run("UPDATE sites SET version=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=?", version, siteId);
+          audit(db, c.get("session"), action, siteId);
+          return actor;
+        });
+        committed = true;
+        return c.json({ site: siteView(siteRecord(siteId, actor)), files: listFiles(root) });
+      } finally {
+        if (!committed) fs.rmSync(root, { recursive: true, force: true });
+      }
+    });
+  }
+
+  app.get("/link/_api/sites/:id{[0-9]+}/files", (c) => {
+    const { site } = fileReader(c, Number(c.req.param("id")));
+    return c.json({ files: listFiles(path.join(releases, site.version)) });
+  });
+
+  app.get("/link/_api/sites/:id{[0-9]+}/files/raw", (c) => {
+    const { site } = fileReader(c, Number(c.req.param("id")));
+    const parts = sitePath(c.req.query("path"));
+    const file = existingFile(path.join(releases, site.version), parts);
+    return sendFile(c.req.raw, file, {
+      "Content-Type": "application/octet-stream", "Content-Disposition": attachment(parts.at(-1)!),
+    }, { range: true });
+  });
+
+  app.get("/link/_api/sites/:id{[0-9]+}/files/content", (c) => {
+    const { site } = fileReader(c, Number(c.req.param("id")));
+    const parts = sitePath(c.req.query("path"));
+    if (!TEXT_SUFFIXES.has(suffix(parts.at(-1)!))) abort(422, "该文件不是可在线编辑的文本文件");
+    const file = existingFile(path.join(releases, site.version), parts);
+    if (fs.statSync(file).size > MAX_TEXT_BYTES) abort(422, "文件过大，无法在线编辑（最大 900 KiB）");
+    const content = fs.readFileSync(file);
+    const text = content.toString("utf8");
+    if (!Buffer.from(text, "utf8").equals(content)) abort(422, "文件不是 UTF-8 文本，无法在线编辑");
+    return c.json({ path: parts.join("/"), content: text });
+  });
+
+  // 保存文本文件；文件不存在时新建。
+  app.put("/link/_api/sites/:id{[0-9]+}/files/content", async (c) => {
+    const body = await jsonFields(c.req.raw);
+    const parts = allowedFile(sitePath(body.path));
+    if (!TEXT_SUFFIXES.has(suffix(parts.at(-1)!))) abort(422, "该文件不是可在线编辑的文本文件");
+    if (typeof body.content !== "string") abort(422, "请提交文件内容");
+    if (Buffer.byteLength(body.content) > MAX_TEXT_BYTES) abort(422, "文件过大，无法在线编辑（最大 900 KiB）");
+    const content = body.content;
+    return editVersion(c, Number(c.req.param("id")), "site_file_edit", (root) => {
+      const file = path.join(root, ...parts);
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o750 });
+        if (fs.existsSync(file) && !fs.statSync(file).isFile()) throw new Error("directory");
+        fs.writeFileSync(file, content, { mode: 0o640 });
+      } catch {
+        abort(422, "存在重复的文件路径");
+      }
+    });
+  });
+
+  // 上传文件到指定文件夹（同名覆盖）。表单字段 dir 需排在文件之前。
+  app.post("/link/_api/sites/:id{[0-9]+}/files", (c) =>
+    editVersion(c, Number(c.req.param("id")), "site_file_upload", async (root) => {
+      const staging = root + ".upload";
+      fs.mkdirSync(staging, { mode: 0o750 });
+      try {
+        const upload = await receiveUpload(c.req.raw, staging, {
+          target(filename, fields) {
+            const dir = (fields.get("dir") ?? "").trim().replace(/^\/+|\/+$/g, "");
+            const base = filename.replace(/\\/g, "/").split("/").pop() ?? "";
+            return allowedFile(sitePath(dir ? `${dir}/${base}` : base));
+          },
+        });
+        if (!upload.files.length) abort(422, "请选择要上传的文件");
+        try {
+          fs.cpSync(staging, root, { recursive: true, force: true });
+        } catch {
+          abort(422, "存在重复的文件路径");
+        }
+      } finally {
+        fs.rmSync(staging, { recursive: true, force: true });
+      }
+    }));
+
+  app.post("/link/_api/sites/:id{[0-9]+}/files/move", async (c) => {
+    const body = await jsonFields(c.req.raw);
+    const from = sitePath(body.from);
+    const to = allowedFile(sitePath(body.to));
+    if (from.join("/") === to.join("/")) abort(422, "新路径与原路径相同");
+    return editVersion(c, Number(c.req.param("id")), "site_file_move", (root) => {
+      const source = existingFile(root, from);
+      const target = path.join(root, ...to);
+      if (fs.existsSync(target)) abort(409, "目标路径已存在同名文件或文件夹");
+      try {
+        fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o750 });
+      } catch {
+        abort(422, "存在重复的文件路径");
+      }
+      fs.renameSync(source, target);
+      removeEmptyParents(root, from);
+    });
+  });
+
+  app.delete("/link/_api/sites/:id{[0-9]+}/files", (c) => {
+    const parts = sitePath(c.req.query("path"));
+    if (parts.join("/") === "index.html") abort(422, "不能删除首页 index.html");
+    return editVersion(c, Number(c.req.param("id")), "site_file_delete", (root) => {
+      fs.rmSync(existingFile(root, parts));
+      removeEmptyParents(root, parts);
+    });
   });
 
   app.post("/link/_api/sites/:id{[0-9]+}/publish", (c) => publishVersion(c, Number(c.req.param("id"))));
