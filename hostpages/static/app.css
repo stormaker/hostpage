@@ -36,6 +36,8 @@ code, .address, .brand { font-family: "SFMono-Regular", Consolas, "Liberation Mo
 
 .console { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
 .sidebar { min-width: 0; background: var(--nav); color: #fff; padding: 28px 18px; display: flex; flex-direction: column; gap: 36px; }
+/* 桌面端侧边栏固定在视口内：内容滚动时导航和底部的语言切换、账号、退出登录始终可见。 */
+.sidebar { position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; }
 .brand { display: inline-flex; gap: 10px; align-items: center; font-weight: 750; letter-spacing: -.055em; font-size: 1.32rem; color: inherit; }
 .brand::before { content: ""; width: 19px; height: 23px; background: #839df7; clip-path: polygon(0 0, 70% 0, 100% 30%, 100% 100%, 0 100%, 0 0, 22% 22%, 22% 78%, 78% 78%, 78% 42%, 59% 42%, 59% 22%, 22% 22%); }
 .sidebar .brand { padding-inline: 9px; }
@@ -137,7 +139,7 @@ dialog .actions { justify-content: flex-end; }
 .badge { display: inline-block; font-size: .75rem; padding: 1px 7px; border-radius: 999px; background: #eef3ff; color: #284677; margin-left: 6px; white-space: nowrap; }
 @media (max-width: 740px) {
   .console { grid-template-columns: minmax(0, 1fr); }
-  .sidebar { gap: 12px; padding: 14px 17px; }
+  .sidebar { gap: 12px; padding: 14px 17px; position: static; height: auto; overflow: visible; }
   .sidebar .brand { padding: 0; }
   .nav { display: flex; flex-wrap: wrap; }
   .sidebar-footer { display: flex; justify-content: space-between; align-items: center; padding-top: 5px; }
