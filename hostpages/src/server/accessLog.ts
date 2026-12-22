@@ -9,6 +9,9 @@ import { currentUser, requireUser } from "./auth.ts";
 import type { AppEnv, Ctx, Services } from "./context.ts";
 import type { Database } from "./db.ts";
 import { abort } from "./http.ts";
+import { requestLang } from "./messages.ts";
+import { buildXlsx, type XlsxColumn } from "./xlsx.ts";
+import { consoleMessages } from "../client/consoleMessages.ts";
 
 export const ACCESS_KINDS = [
   "site_view", "site_locked", "site_unlock", "site_unlock_failed",
@@ -28,7 +31,7 @@ const GROUPS: Record<string, readonly string[]> = {
 
 export const RETENTION_DAYS = 180;
 const PAGE_SIZE = 50;
-const CSV_LIMIT = 50_000;
+const EXPORT_LIMIT = 50_000;
 
 export interface AccessEntry {
   kind: AccessKind;
@@ -160,17 +163,6 @@ function recordView(row: RecordRow) {
 
 const SELECT = `SELECT a.*, s.name site_name, s.slug site_slug, d.name drive_name, u.login`;
 
-function csvCell(value: unknown): string {
-  const text = String(value ?? "");
-  // 防止在表格软件中被当作公式执行。
-  const safe = /^[=+\-@\t\r]/.test(text) ? "'" + text : text;
-  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-}
-
-function beijing(seconds: number): string {
-  return new Date((seconds + 8 * 3600) * 1000).toISOString().replace("T", " ").slice(0, 19);
-}
-
 export function registerAccessLog(app: Hono<AppEnv>, services: Services): void {
   const { db } = services;
 
@@ -202,19 +194,48 @@ export function registerAccessLog(app: Hono<AppEnv>, services: Services): void {
     });
   });
 
-  app.get("/link/_api/access.csv", (c) => {
+  app.get("/link/_api/access.xlsx", (c) => {
     const { where, params } = filters(c, services);
-    const rows = db.all<RecordRow>(`${SELECT} ${FROM} WHERE ${where} ORDER BY a.created DESC, a.id DESC LIMIT ${CSV_LIMIT}`, ...params);
-    const header = ["time_beijing", "kind", "target_type", "target_id", "target_name", "path", "ip", "browser", "device",
-      "bot", "referer", "user", "internal", "user_agent"];
-    const lines = [header.join(",")].concat(rows.map((row) => {
+    const lang = requestLang(c.req.query("lang") ?? c.req.header("X-HostPages-Lang"));
+    const label = (key: keyof typeof consoleMessages) => consoleMessages[key][lang];
+    const rows = db.all<RecordRow>(`${SELECT} ${FROM} WHERE ${where} ORDER BY a.created DESC, a.id DESC LIMIT ${EXPORT_LIMIT}`, ...params);
+    const zh = lang === "zh";
+    const columns: XlsxColumn[] = [
+      { header: label("colTime"), width: 20, beijingTime: true },
+      { header: label("colAction"), width: 16 },
+      { header: zh ? "类型" : "Type", width: 8 },
+      { header: "ID", width: 7 },
+      { header: label("colItem"), width: 28 },
+      { header: label("colDetail"), width: 36 },
+      { header: "IP", width: 16 },
+      { header: zh ? "浏览器" : "Browser", width: 11 },
+      { header: label("colDevice"), width: 10 },
+      { header: label("botBadge"), width: 7 },
+      { header: label("colReferer"), width: 22 },
+      { header: label("colUser"), width: 14 },
+      { header: label("internalBadge"), width: 7 },
+      { header: "User-Agent", width: 60 },
+    ];
+    const yes = zh ? "是" : "Yes";
+    const deleted = zh ? "(已删除)" : "(deleted)";
+    const data = rows.map((row) => {
       const view = recordView(row);
-      return [beijing(row.created), row.kind, view.target.type, view.target.id, view.target.name, row.path, row.ip,
-        view.agent.browser, view.agent.device, view.agent.bot ? 1 : 0, row.referer, row.login, row.internal, row.user_agent]
-        .map(csvCell).join(",");
-    }));
-    return new Response("﻿" + lines.join("\r\n") + "\r\n", {
-      headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="hostpages-access.csv"' },
+      const kind = `kind_${row.kind}` as keyof typeof consoleMessages;
+      return [
+        row.created, consoleMessages[kind]?.[lang] ?? row.kind,
+        view.target.type === "site" ? (zh ? "网站" : "Site") : (zh ? "网盘" : "Drive"), view.target.id,
+        (view.target.type === "site" ? row.site_name : row.drive_name) ?? deleted, row.path, row.ip,
+        view.agent.browser, view.agent.device, view.agent.bot ? yes : "",
+        row.referer === "(self)" ? label("refererSelf") : row.referer, row.login, row.internal ? yes : "", row.user_agent,
+      ];
+    });
+    const stamp = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+    return new Response(new Uint8Array(buildXlsx(zh ? "访问记录" : "Activity", columns, data)), {
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="hostpages-access-${stamp}.xlsx"; filename*=UTF-8''${encodeURIComponent((zh ? "访问记录-" : "activity-") + stamp)}.xlsx`,
+        "Cache-Control": "no-store",
+      },
     });
   });
 }

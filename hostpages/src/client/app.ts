@@ -1177,7 +1177,7 @@ async function accessScreen(preset?: Partial<AccessFilters>): Promise<void> {
     + (view.drive.length ? '<optgroup label="' + t("targetDrive") + '">'
       + view.drive.map((item) => option("drive:" + item.id, item.name, accessFilters.target)).join("") + "</optgroup>" : "");
   main().innerHTML = '<header class="page-header"><div><h1>' + t("navAccess") + '</h1><p class="muted" id="access-intro"></p></div>'
-    + '<a class="button" id="access-export" href="#">' + t("exportCsv") + "</a></header>"
+    + '<a class="button" id="access-export" href="#">' + t("exportExcel") + "</a></header>"
     + '<section class="panel access-filters"><div class="filter-row">'
     + '<label class="field"><span>' + t("rangeLabel") + '</span><select name="days">'
     + RANGES.map((days) => option(String(days), days === 1 ? t("rangeToday") : t("rangeDays", { days }), String(accessFilters.days))).join("")
@@ -1214,7 +1214,7 @@ async function accessScreen(preset?: Partial<AccessFilters>): Promise<void> {
 async function loadAccess(token: number): Promise<void> {
   const body = document.querySelector<HTMLElement>("#access-body");
   if (!body) return;
-  $<HTMLAnchorElement>("#access-export").href = apiRoot + "access.csv?" + accessQuery();
+  $<HTMLAnchorElement>("#access-export").href = apiRoot + "access.xlsx?" + accessQuery() + "&lang=" + lang();
   let result: AccessResult;
   try {
     result = await api<AccessResult>("access?" + accessQuery());

@@ -291,7 +291,7 @@ export const consoleMessages = {
     zh: "你的网站和网盘文件的访问、下载和访问密码尝试。记录保留 {days} 天。",
     en: "Visits, downloads and password attempts for your sites and files. Records are kept for {days} days.",
   },
-  exportCsv: { zh: "导出 CSV", en: "Export CSV" },
+  exportExcel: { zh: "导出 Excel", en: "Export to Excel" },
   rangeLabel: { zh: "时间范围", en: "Time range" },
   rangeToday: { zh: "近 24 小时", en: "Last 24 hours" },
   rangeDays: { zh: "近 {days} 天", en: "Last {days} days" },

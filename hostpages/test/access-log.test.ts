@@ -1,5 +1,6 @@
-/** 网站访问与下载记录：记录口径、内部访问标记、权限范围、筛选、分页与 CSV 导出。 */
+/** 网站访问与下载记录：记录口径、内部访问标记、权限范围、筛选、分页与 Excel 导出。 */
 import assert from "node:assert/strict";
+import yauzl from "yauzl";
 import { afterEach, beforeEach, test } from "node:test";
 import { form, json, setup, type Harness } from "./helpers.ts";
 
@@ -77,10 +78,10 @@ test("publishers only see records of their own sites and files; anonymous users 
   assert.deepEqual(bob.records.map((r: { target: { name: string } }) => r.target.name), ["B"]);
   assert.equal((await json(await h.admin.get("/link/_api/access"))).records.length, 2);
   assert.equal((await h.client().get("/link/_api/access")).status, 401);
-  assert.equal((await h.client().get("/link/_api/access.csv")).status, 401);
+  assert.equal((await h.client().get("/link/_api/access.xlsx")).status, 401);
 });
 
-test("pagination and CSV export (formula-safe)", async () => {
+test("pagination and Excel export (formula-safe)", async () => {
   await h.publisher.change("POST", "sites", { body: form([["slug", "busy-site"], ["name", "=HYPERLINK(\"x\")"], ["mode", "html"], ["files", ["x", "a.html"]]]) });
   for (let index = 0; index < 55; index += 1) await h.client().get("/link/busy-site/", { headers: { "X-Real-IP": `198.51.100.${index}` } });
   const first = await json(await h.admin.get("/link/_api/access"));
@@ -89,12 +90,41 @@ test("pagination and CSV export (formula-safe)", async () => {
   const second = await json(await h.admin.get("/link/_api/access", { query: { before: first.next_before } }));
   assert.equal(second.records.length, 5);
   assert.equal(second.next_before, null);
-  const csv = await h.admin.get("/link/_api/access.csv");
-  assert.match(csv.headers.get("content-type")!, /^text\/csv/);
-  const raw = Buffer.from(await csv.arrayBuffer());
-  assert.deepEqual([...raw.subarray(0, 3)], [0xef, 0xbb, 0xbf]); // UTF-8 BOM，Excel 打开中文不乱码
-  const lines = raw.subarray(3).toString("utf8").trim().split("\r\n");
-  assert.equal(lines.length, 56);
-  assert.match(lines[0]!, /^time_beijing,kind,/);
-  assert.match(lines[1]!, /,site,\d+,"'=HYPERLINK\(""x""\)",index\.html,198\.51\.100\.54,/);
+  const response = await h.admin.get("/link/_api/access.xlsx");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  assert.match(response.headers.get("content-disposition")!, /\.xlsx/);
+  const parts = await unzip(Buffer.from(await response.arrayBuffer()));
+  assert.deepEqual(Object.keys(parts).sort(), ["[Content_Types].xml", "_rels/.rels", "xl/_rels/workbook.xml.rels",
+    "xl/styles.xml", "xl/workbook.xml", "xl/worksheets/sheet1.xml"]);
+  const sheet = parts["xl/worksheets/sheet1.xml"]!;
+  assert.equal(sheet.match(/<row /g)!.length, 56);
+  assert.match(sheet, /<t>时间（北京）<\/t>/);
+  assert.match(sheet, /<t xml:space="preserve">打开网页<\/t>/);
+  // 网站名以 = 开头，仍是文本单元格，不是公式。
+  assert.match(sheet, /t="inlineStr"><is><t xml:space="preserve">=HYPERLINK\(&quot;x&quot;\)<\/t>/);
+  assert.doesNotMatch(sheet, /<f>/);
+  assert.match(sheet, /<c r="A2" s="2"><v>\d+\.\d+<\/v><\/c>/); // Excel 日期
+  const english = await unzip(Buffer.from(await (await h.admin.get("/link/_api/access.xlsx", { query: { lang: "en" } })).arrayBuffer()));
+  assert.match(english["xl/worksheets/sheet1.xml"]!, /<t>Time \(Beijing\)<\/t>.*Page view/s);
+  assert.match(english["xl/workbook.xml"]!, /name="Activity"/);
 });
+
+function unzip(buffer: Buffer): Promise<Record<string, string>> {
+  return new Promise((resolve, reject) => {
+    yauzl.fromBuffer(buffer, { lazyEntries: true }, (error, zip) => {
+      if (error) return reject(error);
+      const result: Record<string, string> = {};
+      zip.on("entry", (entry: yauzl.Entry) => zip.openReadStream(entry, async (failure, stream) => {
+        if (failure) return reject(failure);
+        const chunks: Buffer[] = [];
+        for await (const chunk of stream) chunks.push(chunk as Buffer);
+        result[entry.fileName] = Buffer.concat(chunks).toString("utf8");
+        zip.readEntry();
+      }));
+      zip.on("end", () => resolve(result));
+      zip.on("error", reject);
+      zip.readEntry();
+    });
+  });
+}
