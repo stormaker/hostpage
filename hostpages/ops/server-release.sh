@@ -141,8 +141,8 @@ probe_gateway() {
         if origin_get /link/_health 2>/dev/null; then
             origin_get /link/
             origin_get /link 308
-            origin_get /link/private-check/ 401
-            origin_get /link/private-check/index.html 401
+            origin_get /link/private-check/ 404
+            origin_get /link/private-check/index.html 404
             origin_get /link/_api/share/AAAAAAAAAAAA 404
             return
         fi

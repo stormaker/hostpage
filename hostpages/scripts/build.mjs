@@ -19,12 +19,14 @@ await build({
 });
 
 await build({
-  entryPoints: ["src/client/app.ts", "src/client/oauth.ts", "src/client/share.ts"],
+  entryPoints: ["src/client/app.ts", "src/client/oauth.ts", "src/client/share.ts", "src/client/siteLock.ts"],
   outdir: "dist/static",
   bundle: true,
   platform: "browser",
   target: ["es2022"],
   format: "iife",
   minify: false,
+  entryNames: "[name]",
 });
+fs.renameSync("dist/static/siteLock.js", "dist/static/site-lock.js");
 console.log("built dist/server.mjs and dist/static");

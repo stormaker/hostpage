@@ -2,7 +2,7 @@
  * 网盘模式：上传非可执行文件或文件夹，可设置访问密码，生成分享链接。
  * 持有链接即可打开分享；设置了密码的需先验证。所有者和管理员免密。
  */
-import { createCipheriv, createDecipheriv, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { PassThrough, Readable } from "node:stream";
@@ -10,7 +10,8 @@ import type { Hono } from "hono";
 import { audit, csrfToken, currentUser, requireUser, token as randomToken, type User } from "./auth.ts";
 import { MAX_FILES, type AppEnv, type Ctx, type Services } from "./context.ts";
 import { attachment, listFiles, sendFile } from "./files.ts";
-import { PASSWORD_MAX, PASSWORD_MIN, blockedName } from "../shared/rules.ts";
+import { PASSWORD_MAX, blockedName } from "../shared/rules.ts";
+import { openPassword, passwordField, passwordKey, sealPassword, verifyPassword } from "./passwords.ts";
 import { HttpError, abort, jsonFields, now, safeParts, textField } from "./http.ts";
 import { qrPng, storageGuard, withStorageLock } from "./sites.ts";
 import { receiveUpload, syncDirectory, syncTree } from "./upload.ts";
@@ -49,56 +50,6 @@ interface DriveRow {
 
 export function isExecutable(head: Buffer): boolean {
   return EXECUTABLE_MAGIC.some((magic) => head.subarray(0, magic.length).equals(magic));
-}
-
-export function hashPassword(password: string): string {
-  const salt = randomBytes(16);
-  const hash = scryptSync(password, salt, 32, { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
-  return `scrypt$32768$8$1$${salt.toString("base64url")}$${hash.toString("base64url")}`;
-}
-
-export function verifyPassword(stored: string, password: string): boolean {
-  const [scheme, n, r, p, salt, hash] = stored.split("$");
-  if (scheme !== "scrypt" || !salt || !hash) return false;
-  const expected = Buffer.from(hash, "base64url");
-  const actual = scryptSync(password, Buffer.from(salt, "base64url"), expected.length, {
-    N: Number(n), r: Number(r), p: Number(p), maxmem: 64 * 1024 * 1024,
-  });
-  return timingSafeEqual(actual, expected);
-}
-
-/**
- * 访问密码的可解密副本（AES-256-GCM），仅用于所有者和管理员在管理台查看、复制。
- * 访客验证始终只比对 scrypt 哈希。
- */
-export function passwordKey(secretKey: string): Buffer {
-  return createHmac("sha256", secretKey).update("hostpages-drive-password-v1").digest();
-}
-
-export function sealPassword(key: Buffer, password: string): string {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const data = Buffer.concat([cipher.update(password, "utf8"), cipher.final()]);
-  return ["v1", iv.toString("base64url"), cipher.getAuthTag().toString("base64url"), data.toString("base64url")].join(".");
-}
-
-export function openPassword(key: Buffer, sealed: string | null): string | null {
-  const [version, iv, tag, data] = (sealed ?? "").split(".");
-  if (version !== "v1" || !iv || !tag || data === undefined) return null;
-  try {
-    const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64url"));
-    decipher.setAuthTag(Buffer.from(tag, "base64url"));
-    return Buffer.concat([decipher.update(Buffer.from(data, "base64url")), decipher.final()]).toString("utf8");
-  } catch {
-    return null;
-  }
-}
-
-function passwordField(value: unknown): string {
-  if (typeof value !== "string" || value !== value.trim() || [...value].length < PASSWORD_MIN || [...value].length > PASSWORD_MAX) {
-    abort(422, `访问密码需为 ${PASSWORD_MIN}–${PASSWORD_MAX} 位，且首尾不能有空格`);
-  }
-  return hashPassword(value);
 }
 
 export function registerDrive(app: Hono<AppEnv>, services: Services): void {

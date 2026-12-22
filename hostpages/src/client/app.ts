@@ -23,6 +23,9 @@ interface Site {
   updated_at: string;
   url: string;
   qr_url: string | null;
+  protected: boolean;
+  /** 访问密码明文，仅所有者和管理员可见。 */
+  password: string | null;
 }
 
 interface DriveItem {
@@ -256,6 +259,16 @@ function status(value: string, known: Record<string, string>): string {
   return '<span class="status ' + value + '">' + known[value] + "</span>";
 }
 
+/** 复制链接；有密码时一并复制。protectedLink 表示设了密码但明文不可得（升级前设置）。 */
+function copyLink(url: string, password: string | null | undefined, protectedLink = false): void {
+  copyText(password ? "链接：" + url + "\n访问密码：" + password : url, password ? "链接和密码已复制。"
+    : protectedLink ? "链接已复制。该密码设置于升级前无法查看，请重新设置密码后再复制。" : "链接已复制。");
+}
+
+function accessBadge(isProtected: boolean): string {
+  return isProtected ? '<span class="badge">有密码</span>' : '<span class="badge">公开</span>';
+}
+
 // ---------------------------------------------------------------- 网站
 
 function sitesScreen(): void {
@@ -283,11 +296,15 @@ function sitesScreen(): void {
       + "</tr></thead><tbody>" + results.map((site) =>
         '<tr><td><b class="name">' + html(site.name) + '</b><span class="address">' + html(siteRoot + site.slug)
         + "</span></td>" + (admin ? "<td>" + html(site.login) + "</td>" : "")
-        + "<td>" + status(site.state, siteStatuses) + '</td><td class="right"><div class="row-actions">' + quickLinks(site)
+        + "<td>" + status(site.state, siteStatuses) + (site.state === "live" ? accessBadge(site.protected) : "")
+        + '</td><td class="right"><div class="row-actions">' + quickLinks(site)
         + '<button type="button" class="button compact" data-site-id="' + html(site.id) + '">查看详情</button></div></td></tr>')
         .join("") + "</tbody></table></div>";
-    for (const button of rows.querySelectorAll<HTMLButtonElement>("[data-copy-url]")) {
-      button.addEventListener("click", () => copyText(button.dataset.copyUrl ?? "", "链接已复制。"));
+    for (const button of rows.querySelectorAll<HTMLButtonElement>("[data-copy-site]")) {
+      button.addEventListener("click", () => {
+        const site = results.find((entry) => String(entry.id) === button.dataset.copySite);
+        if (site) copyLink(safePath(site.url), site.password, site.protected);
+      });
     }
     for (const button of rows.querySelectorAll<HTMLButtonElement>("[data-site-id]")) {
       button.addEventListener("click", () => {
@@ -301,13 +318,13 @@ function sitesScreen(): void {
   paint();
 }
 
-/** 已发布站点在列表中直接提供「打开」和「复制链接」。 */
+/** 已发布站点在列表中直接提供「打开」和「复制链接（和密码）」。 */
 function quickLinks(site: Site): string {
   const url = site.state === "live" ? safePath(site.url) : "";
   if (!url) return "";
   return '<a class="button compact" target="_blank" rel="noopener noreferrer" href="' + html(url) + '" aria-label="在新页面打开 '
-    + html(site.name) + '">打开</a><button type="button" class="button compact" data-copy-url="' + html(url)
-    + '" aria-label="复制 ' + html(site.name) + ' 的链接">复制链接</button>';
+    + html(site.name) + '">打开</a><button type="button" class="button compact" data-copy-site="' + html(site.id)
+    + '">' + (site.password ? "复制链接和密码" : "复制链接") + "</button>";
 }
 
 function fileFields(): string {
@@ -356,7 +373,9 @@ function siteEditor(site?: Site): void {
       + '<button type="button" class="button" id="new-short-link">换一个</button></div>'
       + '<small id="short-link-help">自动生成 8 位，区分大小写。发布后地址固定。</small></div></div>'
       + '<p class="address muted url-preview" aria-live="polite" id="url-preview"></p>')
-    + fileFields() + '<p class="notice">发布后，仅站点所有者和管理员登录后可访问。请先移除私密资料和密钥。</p>'
+    + fileFields() + (site ? "" : passwordInput("password", false, "留空则任何人持有链接即可访问。"))
+    + '<p class="notice">' + (site ? "将沿用现有的访问密码设置。" : "未设置访问密码时，任何人持有链接即可打开网页；设置后访客需输入密码。")
+    + "所有者和管理员登录后免密。请先移除私密资料和密钥。</p>"
     + '<p class="form-error" role="alert" hidden></p>' + progressBlock()
     + '<div class="actions"><button class="button primary" type="submit">' + (updating ? "发布新版本" : "发布网站")
     + "</button></div></form></section>";
@@ -398,6 +417,11 @@ function siteEditor(site?: Site): void {
       if ($<HTMLButtonElement>("#new-short-link", form).disabled) throw new Error("正在生成短链接，请稍候。");
       if (!field(form, "slug").value) throw new Error("请先点击「换一个」生成短链接。");
       body.append("slug", field(form, "slug").value);
+      const password = field(form, "password").value;
+      if (password && (password !== password.trim() || [...password].length < PASSWORD_MIN)) {
+        throw new Error("访问密码需为 " + PASSWORD_MIN + "–" + PASSWORD_MAX + " 位，且首尾不能有空格。");
+      }
+      body.append("password", password);
     }
     body.append("mode", mode);
     if (mode === "html") {
@@ -434,6 +458,8 @@ function siteDetails(site: Site): void {
   const disabledSite = site.state === "suspended";
   const ownerActions = canEdit && !disabledSite
     ? '<button type="button" class="button" data-site-action="rename">修改名称</button>'
+      + '<button type="button" class="button" data-site-action="password">' + (site.protected ? "修改访问密码" : "设置访问密码") + "</button>"
+      + (site.protected ? '<button type="button" class="button" data-site-action="clear-password">取消访问密码</button>' : "")
       + '<button type="button" class="button primary" data-site-action="update">更新内容</button>'
       + (live ? '<button type="button" class="button danger" data-site-action="unpublish">下线</button>' : "")
       + (site.state === "offline" ? '<button type="button" class="button" data-site-action="republish">重新上线</button>' : "")
@@ -443,21 +469,27 @@ function siteDetails(site: Site): void {
       : '<button type="button" class="button danger" data-site-action="suspend">管理员下架</button>') : "";
   const shareButtons = live
     ? '<a target="_blank" rel="noopener noreferrer" class="button compact" href="' + html(url) + '">打开网站</a>'
-      + '<button type="button" class="button compact" data-site-action="copy">复制链接</button>'
+      + '<button type="button" class="button compact" data-site-action="copy">' + (site.password ? "复制链接和密码" : "复制链接") + "</button>"
       + (qrUrl ? '<a class="button compact" download="' + html(site.slug) + '-qr.png" href="' + html(qrUrl)
         + '">下载二维码</a>' : "") : "";
   main().innerHTML = '<header class="page-header"><div><h1>' + html(site.name)
     + "</h1><p>" + status(site.state, siteStatuses) + "</p></div>"
     + '<button type="button" class="button" id="back-sites">返回列表</button></header>'
-    + '<section class="panel"><div class="section-header"><h2>访问地址（仅所有者和管理员）</h2></div>'
+    + '<section class="panel"><div class="section-header"><h2>访问地址</h2></div>'
     + (live
       ? '<div class="share-layout">' + (qrUrl ? '<img class="qr-image" alt="网站访问二维码" src="' + html(qrUrl) + '">' : "")
-        + '<div class="link-box"><code>' + html(url) + '</code><div class="actions">' + shareButtons + "</div></div></div>"
+        + '<div class="link-box"><code>' + html(url) + "</code>"
+        + (site.password ? '<p>访问密码：<code id="site-password"></code></p>' : "")
+        + '<div class="actions">' + shareButtons + "</div>"
+        + '<p class="muted">' + (site.password ? "访客需输入访问密码。"
+          : site.protected ? "已设置访问密码（设置于升级前，无法查看；重新设置后可查看和复制）。"
+            : "未设置访问密码，任何人持有链接即可打开。") + "所有者和管理员登录后免密。</p></div></div>"
       : '<p class="muted">网站上线后可复制访问链接和下载二维码。固定地址为 <code>'
         + html(siteRoot + site.slug) + "</code>。</p>") + "</section>"
     + (ownerActions || adminActions
       ? '<section class="panel"><div class="section-header"><h2>网站设置</h2></div><div class="actions">'
         + ownerActions + adminActions + "</div></section>" : "");
+  if (site.password && live) $("#site-password").textContent = site.password;
   $("#back-sites").addEventListener("click", () => void navigate("sites"));
   for (const button of main().querySelectorAll<HTMLButtonElement>("[data-site-action]")) {
     button.addEventListener("click", () => siteAction(site, button.dataset.siteAction ?? ""));
@@ -490,7 +522,25 @@ function siteAction(site: Site, action: string): void {
     return;
   }
   if (action === "copy") {
-    copyText(safePath(site.url), "链接已复制。");
+    copyLink(safePath(site.url), site.password, site.protected);
+    return;
+  }
+  if (action === "password") {
+    const dialog = openDialog(site.protected ? "修改访问密码" : "设置访问密码", passwordInput("password", true)
+      + '<p class="muted">保存后，之前已输入旧密码的访客需要重新验证。</p>', "保存", async (data) => {
+      const password = String(data.get("password"));
+      if (password !== password.trim()) throw new Error("访问密码首尾不能有空格。");
+      siteDetails((await api<{ site: Site }>(path, "PATCH", { password })).site);
+      notice("访问密码已更新。");
+    });
+    bindRandomCode(dialog);
+    return;
+  }
+  if (action === "clear-password") {
+    openDialog("取消访问密码", "<p>取消后，任何持有链接的人都能直接打开网页。</p>", "取消密码", async () => {
+      siteDetails((await api<{ site: Site }>(path, "PATCH", { password: null })).site);
+      notice("已取消访问密码。");
+    }, true);
     return;
   }
   if (action === "rename") {
@@ -531,14 +581,8 @@ function shareLabel(item: DriveItem): string {
   return "已分享" + (item.protected ? '<span class="badge">有密码</span>' : '<span class="badge">公开链接</span>');
 }
 
-function shareText(item: DriveItem, password = item.password): string {
-  const url = safePath(item.url, "/link/_share/");
-  return password ? "链接：" + url + "\n访问密码：" + password : url;
-}
-
 function copyShare(item: DriveItem, password = item.password): void {
-  copyText(shareText(item, password), password ? "链接和密码已复制。"
-    : item.protected ? "链接已复制。该密码设置于升级前无法查看，请重新设置密码后再复制。" : "链接已复制。");
+  copyLink(safePath(item.url, "/link/_share/"), password, item.protected);
 }
 
 /** 分享可访问时，列表中直接提供「打开分享页」和「复制链接（和密码）」。 */
@@ -596,13 +640,13 @@ function driveScreen(): void {
   paint();
 }
 
-function passwordInput(name = "password", required = false): string {
+function passwordInput(name = "password", required = false, emptyHint = "留空则持有链接即可下载。"): string {
   return '<div class="field"><label for="drive-password">访问密码' + (required ? "" : "（可选）") + "</label>"
     + '<div class="code-fields"><input id="drive-password" name="' + name + '" autocomplete="off" spellcheck="false" maxlength="'
     + PASSWORD_MAX + '" minlength="' + PASSWORD_MIN + '"' + (required ? " required" : "") + ' aria-describedby="drive-password-help">'
     + '<button type="button" class="button" data-random-code>随机生成</button></div>'
     + '<small id="drive-password-help">' + PASSWORD_MIN + "–" + PASSWORD_MAX
-    + " 位。" + (required ? "" : "留空则持有链接即可下载。") + "密码只保存哈希，忘记后只能重新设置。</small></div>";
+    + " 位。" + (required ? "" : emptyHint) + "所有者和管理员可在管理台查看。</small></div>";
 }
 
 function bindRandomCode(root: ParentNode): void {

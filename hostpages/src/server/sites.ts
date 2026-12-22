@@ -4,11 +4,13 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Hono } from "hono";
 import QRCode from "qrcode";
-import { audit, currentUser, requireUser, type User } from "./auth.ts";
+import { audit, csrfToken, currentUser, requireUser, type User } from "./auth.ts";
 import { ASSET_COOKIE, MAX_BYTES, type AppEnv, type Ctx, type Services } from "./context.ts";
 import type { Database } from "./db.ts";
 import { MIME, sendFile, suffix, treeSize, withCharset } from "./files.ts";
-import { abort, jsonFields, safeParts, textField } from "./http.ts";
+import { abort, jsonFields, now, safeParts, textField } from "./http.ts";
+import { openPassword, passwordField, passwordFingerprint, passwordKey, sealPassword, verifyPassword } from "./passwords.ts";
+import { PASSWORD_MAX } from "../shared/rules.ts";
 import { parseCookies, serializeCookie, type Identity } from "./session.ts";
 import { receiveUpload, syncDirectory, syncTree } from "./upload.ts";
 
@@ -29,7 +31,25 @@ interface SiteRow {
   revision: number;
   updated_at: string;
   login: string;
+  password_hash: string | null;
+  password_secret: string | null;
 }
+
+interface LiveSite {
+  id: number;
+  name: string;
+  version: string;
+  owner_id: number;
+  password_hash: string | null;
+}
+
+/** manager：所有者或管理员；public：未设密码；password：已验证密码；null：需要输入密码。 */
+type SiteAccess = "manager" | "public" | "password" | null;
+const PASSWORD_GRANT_SECONDS = 12 * 3600;
+const FAILURE_WINDOW = 600;
+const FAILURES_PER_CLIENT = 10;
+const FAILURES_PER_SITE = 100;
+const REMEMBERED_SITES = 30;
 
 export function isShortSlug(value: string): boolean {
   return SHORT_SLUG.test(value) && SHORT_SLUG_GROUPS.every((group) => [...value].some((char) => group.includes(char)));
@@ -73,6 +93,7 @@ export function qrPng(text: string): Promise<Buffer> {
 export function registerSites(app: Hono<AppEnv>, services: Services): void {
   const { db, config } = services;
   const releases = path.join(config.data, "releases");
+  const sealKey = passwordKey(config.secretKey);
 
   function siteRecord(siteId: number, user: User, ownerOnly = false): SiteRow {
     const row = db.get<SiteRow>("SELECT s.*,u.login FROM sites s JOIN users u ON s.owner_id=u.id WHERE s.id=?", siteId);
@@ -85,6 +106,9 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
       id: row.id, owner_id: row.owner_id, name: row.name, slug: row.slug, state: row.state, login: row.login,
       updated_at: row.updated_at, url: `${config.origin}/link/${row.slug}/`,
       qr_url: row.state === "live" ? `/link/_api/sites/${row.id}/qr.png` : null,
+      protected: Boolean(row.password_hash),
+      // 仅返回给所有者和管理员（管理接口均已按此过滤）。
+      password: row.password_hash ? openPassword(sealKey, row.password_secret) : null,
     };
   }
 
@@ -131,6 +155,8 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
         if (!fs.existsSync(index) || !fs.statSync(index).isFile() || fs.statSync(index).size === 0) {
           abort(422, "文件夹根目录必须有非空的 index.html");
         }
+        const rawPassword = previous ? "" : upload.fields.get("password") ?? "";
+        const password = rawPassword ? { hash: passwordField(rawPassword), secret: sealPassword(sealKey, rawPassword) } : null;
         syncTree(root);
         syncDirectory(releases);
         const session = c.get("session");
@@ -143,8 +169,8 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
             if (!(isShortSlug(slug) || LEGACY_SLUG.test(slug)) || RESERVED.has(slug)) abort(422, "短链接格式无效，请重新生成");
             if (db.get("SELECT 1 FROM sites WHERE slug=?", slug)) abort(409, "该网址已被使用，请换一个短链接");
             const name = textField(upload.fields.get("name"), 100, "网站名称");
-            id = db.run("INSERT INTO sites(owner_id,slug,name,state,version) VALUES(?,?,?,'live',?)",
-              actor.id, slug, name, version).lastId;
+            id = db.run(`INSERT INTO sites(owner_id,slug,name,state,version,password_hash,password_secret)
+              VALUES(?,?,?,'live',?,?,?)`, actor.id, slug, name, version, password?.hash ?? null, password?.secret ?? null).lastId;
           } else {
             const fresh = siteRecord(id!, actor, true);
             if (fresh.revision !== previous.revision || fresh.state === "suspended") abort(409, "网站状态已变更，请刷新后重试");
@@ -181,12 +207,19 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
 
   app.patch("/link/_api/sites/:id{[0-9]+}", async (c) => {
     const siteId = Number(c.req.param("id"));
-    const name = textField((await jsonFields(c.req.raw)).name, 100, "网站名称");
+    const body = await jsonFields(c.req.raw);
+    const name = "name" in body ? textField(body.name, 100, "网站名称") : null;
+    // scrypt 较慢，放在事务外计算。password 为 null 或空字符串表示取消密码。
+    const newHash = "password" in body && body.password ? passwordField(body.password) : null;
+    const newSecret = newHash ? sealPassword(sealKey, body.password as string) : null;
     const user = db.write(() => {
       const user = requireUser(c, services, { publish: true });
-      siteRecord(siteId, user, true);
-      db.run("UPDATE sites SET name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", name, siteId);
-      audit(db, c.get("session"), "rename", siteId);
+      const row = siteRecord(siteId, user, true);
+      if ("password" in body && row.state === "suspended") abort(409, "网站已被管理员下架，无法修改访问密码");
+      db.run(`UPDATE sites SET name=?,password_hash=?,password_secret=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`,
+        name ?? row.name, "password" in body ? newHash : row.password_hash,
+        "password" in body ? newSecret : row.password_secret, siteId);
+      audit(db, c.get("session"), "password" in body ? "site_password" : "rename", siteId);
       return user;
     });
     return c.json({ site: siteView(siteRecord(siteId, user)) });
@@ -226,21 +259,35 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
 
   // ---- 已发布站点：仅所有者和管理员登录后可访问，内容在 CSP 沙箱中执行。----
 
-  function liveSite(c: Ctx, slug: string, subresource = false): { version: string } {
+  /**
+   * 判定访客能否查看已上线站点。所有者和管理员免密；未设密码的站点公开；
+   * 设了密码的站点需在本会话中验证过密码。沙箱页面是不透明源，子资源请求不带会话，
+   * 改用 HTML 下发时设置的、绑定站点的只读资源凭证。
+   */
+  function siteAccess(c: Ctx, slug: string, subresource = false): { row: LiveSite; access: SiteAccess } {
+    const row = db.get<LiveSite>(
+      "SELECT id,name,version,owner_id,password_hash FROM sites WHERE slug=? AND state='live'", slug);
+    if (!row) abort(404);
     const session = c.get("session");
-    let user = currentUser(db, session.data);
-    // 沙箱页面是不透明源，不会携带管理会话；改用绑定站点的只读资源凭证。
-    if (subresource && !session.data.sid && SUBRESOURCE_DESTS.has(c.req.header("Sec-Fetch-Dest") ?? "")) {
-      const grant = services.assetSigner.loads<Identity & { slug: string }>(
+    const manager = (user: User | null) => !!user && (user.role === "admin" || user.id === row.owner_id);
+    if (manager(currentUser(db, session.data))) return { row, access: "manager" };
+    if (!row.password_hash) return { row, access: "public" };
+    const fingerprint = passwordFingerprint(row.password_hash);
+    if (session.data.sites?.[slug] === fingerprint) return { row, access: "password" };
+    if (subresource && SUBRESOURCE_DESTS.has(c.req.header("Sec-Fetch-Dest") ?? "")) {
+      const grant = services.assetSigner.loads<Identity & { slug: string; pw?: string }>(
         parseCookies(c.req.header("Cookie") ?? null).get(ASSET_COOKIE));
-      if (!grant) abort(401);
-      if (grant.slug === slug) user = currentUser(db, grant);
+      if (grant?.slug === slug) {
+        if (grant.pw && grant.pw === fingerprint && (grant.expires ?? 0) > now()) return { row, access: "password" };
+        if (grant.uid !== undefined && manager(currentUser(db, grant))) return { row, access: "manager" };
+      }
     }
-    if (!user) abort(401);
-    const row = db.get<{ version: string; owner_id: number }>(
-      "SELECT version,owner_id FROM sites WHERE slug=? AND state='live'", slug);
-    if (!row || (user.role !== "admin" && row.owner_id !== user.id)) abort(404);
-    return row;
+    return { row, access: null };
+  }
+
+  function lockPage(c: Ctx): Response {
+    // 密码页属于管理台页面，使用管理台的 CSP，而不是站点沙箱。
+    return c.html(fs.readFileSync(path.join(config.staticDir, "site-lock.html"), "utf8"), 401);
   }
 
   function decodePath(raw: string): string | null {
@@ -254,7 +301,11 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
   function serveSite(c: Ctx, slug: string, rawAsset: string): Response {
     const asset = rawAsset || "index.html";
     const html = [".html", ".htm"].includes(suffix(asset));
-    const row = liveSite(c, slug, !html);
+    const { row, access } = siteAccess(c, slug, !html);
+    if (!access) {
+      if (html) return lockPage(c);
+      abort(401);
+    }
     const parts = safeParts(asset);
     const mime = MIME[suffix(asset)];
     if (!parts || !mime) abort(404);
@@ -270,20 +321,60 @@ export function registerSites(app: Hono<AppEnv>, services: Services): void {
     };
     if (mime !== "text/html" && mime !== "image/svg+xml") headers["Access-Control-Allow-Origin"] = "null";
     const response = sendFile(c.req.raw, file, headers);
-    if (html) {
-      const { uid, epoch, sid, expires } = c.get("session").data;
-      const grant = { uid, epoch, sid, expires, slug };
+    // 公开站点的子资源无需凭证；设了密码的站点为沙箱中的子资源请求签发绑定站点的只读凭证。
+    if (html && row.password_hash) {
+      const session = c.get("session").data;
+      const grant = access === "manager" && session.sid
+        ? { uid: session.uid, epoch: session.epoch, sid: session.sid, expires: session.expires, slug }
+        : { pw: passwordFingerprint(row.password_hash), expires: now() + PASSWORD_GRANT_SECONDS, slug };
       response.headers.append("Set-Cookie", serializeCookie(ASSET_COOKIE, services.assetSigner.dumps(grant), {
-        path: `/link/${slug}/`, sameSite: "None", expires,
+        path: `/link/${slug}/`, sameSite: "None", expires: grant.expires,
       }));
     }
     c.set("sitePage", true);
     return response;
   }
 
+  // ---- 访客密码验证 ----
+
+  app.get("/link/_api/site-access/:slug", (c) => {
+    const { row, access } = siteAccess(c, c.req.param("slug"));
+    return c.json({ name: row.name, locked: !access, csrf: csrfToken(c.get("session")) });
+  });
+
+  app.post("/link/_api/site-access/:slug", async (c) => {
+    const slug = c.req.param("slug");
+    const { row, access } = siteAccess(c, slug);
+    if (access) return c.json({ unlocked: true });
+    const password = (await jsonFields(c.req.raw)).password;
+    const client = (c.req.header("X-Real-IP") ?? "unknown").slice(0, 64);
+    const since = now() - FAILURE_WINDOW;
+    db.write(() => {
+      db.run("DELETE FROM site_failures WHERE created < ?", since);
+      const counts = db.get<{ mine: number; total: number }>(`SELECT COALESCE(SUM(client=?),0) mine, COUNT(*) total
+        FROM site_failures WHERE site_id=? AND created >= ?`, client, row.id, since)!;
+      if (counts.mine >= FAILURES_PER_CLIENT || counts.total >= FAILURES_PER_SITE) {
+        abort(429, "密码错误次数过多，请 10 分钟后再试");
+      }
+    });
+    const correct = typeof password === "string" && [...password].length <= PASSWORD_MAX
+      && verifyPassword(row.password_hash!, password);
+    if (!correct) {
+      db.write(() => {
+        db.run("INSERT INTO site_failures(site_id,client) VALUES(?,?)", row.id, client);
+        audit(db, c.get("session"), "site_unlock_failed", row.id);
+      });
+      abort(403, "访问密码不正确");
+    }
+    const session = c.get("session");
+    const remembered = Object.entries(session.data.sites ?? {}).filter(([key]) => key !== slug).slice(-(REMEMBERED_SITES - 1));
+    session.update({ sites: Object.fromEntries([...remembered, [slug, passwordFingerprint(row.password_hash!)]]) });
+    return c.json({ unlocked: true });
+  });
+
   app.get("/link/:slug", (c) => {
     const slug = decodePath(c.req.param("slug")) ?? abort(404);
-    liveSite(c, slug);
+    siteAccess(c, slug);
     return c.redirect(`/link/${c.req.param("slug")}/`, 308);
   });
 

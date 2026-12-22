@@ -17,6 +17,8 @@ export interface SessionData {
   oauth_client?: OAuthAttempt;
   /** 已验证访问密码的分享：token → 验证时的 revision。 */
   shares?: Record<string, number>;
+  /** 已验证访问密码的网站：slug → 密码指纹。 */
+  sites?: Record<string, string>;
 }
 
 export interface Identity {

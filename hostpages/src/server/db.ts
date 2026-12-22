@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS sites (
     id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL REFERENCES users,
     slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
     state TEXT NOT NULL CHECK(state IN ('live','offline','suspended')),
+    password_hash TEXT, password_secret TEXT,
     version TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(id, version) REFERENCES releases(site_id, version) DEFERRABLE INITIALLY DEFERRED
 );
@@ -59,6 +60,11 @@ CREATE TABLE IF NOT EXISTS share_failures (
     client TEXT NOT NULL, created INTEGER NOT NULL DEFAULT (unixepoch())
 );
 CREATE INDEX IF NOT EXISTS share_failure_window ON share_failures(drive_id,created);
+CREATE TABLE IF NOT EXISTS site_failures (
+    site_id INTEGER NOT NULL REFERENCES sites,
+    client TEXT NOT NULL, created INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS site_failure_window ON site_failures(site_id,created);
 `;
 
 export type Row = Record<string, SQLInputValue>;
@@ -77,8 +83,11 @@ export class Database {
 
   /** 为已存在的旧表补列。 */
   private migrate(): void {
-    const columns = new Set(this.all<{ name: string }>("PRAGMA table_info(drive_items)").map((row) => row.name));
-    if (!columns.has("password_secret")) this.raw.exec("ALTER TABLE drive_items ADD COLUMN password_secret TEXT");
+    const columns = (table: string) => new Set(this.all<{ name: string }>(`PRAGMA table_info(${table})`).map((row) => row.name));
+    if (!columns("drive_items").has("password_secret")) this.raw.exec("ALTER TABLE drive_items ADD COLUMN password_secret TEXT");
+    const sites = columns("sites");
+    if (!sites.has("password_hash")) this.raw.exec("ALTER TABLE sites ADD COLUMN password_hash TEXT");
+    if (!sites.has("password_secret")) this.raw.exec("ALTER TABLE sites ADD COLUMN password_secret TEXT");
   }
 
   get<T = Row>(sql: string, ...params: Params): T | undefined {

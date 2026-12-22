@@ -59,49 +59,6 @@ test("short link generation, access and case", async () => {
   assert.match((await json(automatic)).site.slug, /[-_~]/);
 });
 
-test("folder publish and failed update keep the old site", async () => {
-  const result = await h.publisher.change("POST", "sites", {
-    body: form([["slug", "folder-site"], ["name", "Folder"], ["mode", "folder"],
-      ["files", ['<link rel="stylesheet" href="./assets/style.css">', "index.html"]],
-      ["files", ["body {}", "assets/style.css"]]]),
-  });
-  assert.equal(result.status, 201);
-  const site = (await json(result)).site;
-  assert.equal((await h.publisher.get("/link/folder-site")).status, 308);
-  const anon = h.client();
-  for (const target of ["/link/folder-site", "/link/folder-site/", "/link/folder-site/assets/style.css"]) {
-    for (const [client, status] of [[anon, 401], [h.other, 404]] as const) {
-      for (const method of ["GET", "HEAD"]) {
-        const denied = await client.open(target, { method, headers: { Range: "bytes=0-9" } });
-        assert.equal(denied.status, status, `${method} ${target}`);
-        assert.doesNotMatch(await denied.text(), /body \{\}/);
-        assert.equal(denied.headers.get("cache-control"), "private, no-store");
-      }
-    }
-  }
-  assert.equal((await anon.get("/link/folder-site/", { headers: { "Sec-Fetch-Mode": "navigate" } })).headers.get("location"), "/link/");
-  assert.equal(await (await h.publisher.get("/link/folder-site/assets/style.css")).text(), "body {}");
-  const bad = await h.publisher.change("POST", `sites/${site.id}/publish`, {
-    body: form([["mode", "folder"], ["files", ["invalid", "other.html"]]]),
-  });
-  assert.equal(bad.status, 422);
-  assert.equal((await h.publisher.get("/link/folder-site/assets/style.css")).status, 200);
-
-  assert.equal((await h.publisher.get("/link/folder-site/")).status, 200);
-  const cookie = h.publisher.getCookie(ASSET_COOKIE, "/link/folder-site/")!;
-  assert.ok(cookie);
-  const isolated = h.client();
-  isolated.setCookie(ASSET_COOKIE, cookie.value, "/link/");
-  const headers = { "Sec-Fetch-Dest": "style" };
-  const css = "/link/folder-site/assets/style.css";
-  assert.equal(await (await isolated.get(css, { headers })).text(), "body {}");
-  for (const target of ["/link/folder-site/", "/link/other-site/s.css", "/link/_api/sites"]) {
-    assert.equal((await isolated.get(target, { headers })).status, 401, target);
-  }
-  await h.publisher.change("DELETE", "session");
-  assert.equal((await isolated.get(css, { headers })).status, 401);
-});
-
 test("admin can find and grant a MES directory user", async () => {
   const url = "/link/_api/users/mes-directory";
   assert.equal((await h.client().get(url)).status, 401);
@@ -157,8 +114,120 @@ test("OAuth token endpoint requires PKCE and consumes the code", async () => {
   assert.equal((await client.open(endpoint, { method: "POST", body: fields(), headers: { Authorization: authorization } })).status, 400);
 });
 
-test("logout invalidates the site session", async () => {
-  await upload(h.publisher);
+test("folder publish is public without a password and failed update keeps the old site", async () => {
+  const result = await h.publisher.change("POST", "sites", {
+    body: form([["slug", "folder-site"], ["name", "Folder"], ["mode", "folder"],
+      ["files", ['<link rel="stylesheet" href="./assets/style.css">', "index.html"]],
+      ["files", ["body {}", "assets/style.css"]]]),
+  });
+  assert.equal(result.status, 201);
+  const site = (await json(result)).site;
+  assert.equal(site.protected, false);
+  assert.equal(site.password, null);
+  assert.equal((await h.publisher.get("/link/folder-site")).status, 308);
+  // 未设密码：匿名访客、其他用户、沙箱子资源请求都能直接访问。
+  const anon = h.client();
+  for (const client of [anon, h.other]) {
+    assert.equal((await client.get("/link/folder-site")).status, 308);
+    const page = await client.get("/link/folder-site/");
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get("content-security-policy")!, /^sandbox allow-scripts;/);
+    assert.equal(await (await client.get("/link/folder-site/assets/style.css", { headers: { "Sec-Fetch-Dest": "style" } })).text(), "body {}");
+  }
+  assert.equal(anon.getCookie(ASSET_COOKIE), undefined); // 公开站点无需资源凭证
+  // 不存在或已下线的站点仍为 404。
+  assert.equal((await anon.get("/link/no-such-site/")).status, 404);
+  const bad = await h.publisher.change("POST", `sites/${site.id}/publish`, {
+    body: form([["mode", "folder"], ["files", ["invalid", "other.html"]]]),
+  });
+  assert.equal(bad.status, 422);
+  assert.equal((await anon.get("/link/folder-site/assets/style.css")).status, 200);
+  assert.equal((await h.publisher.change("POST", `sites/${site.id}/unpublish`)).status, 200);
+  assert.equal((await anon.get("/link/folder-site/")).status, 404);
+  assert.equal((await h.publisher.get("/link/folder-site/")).status, 404);
+});
+
+test("password-protected site: lock page, unlock, asset grant, change and clear", async () => {
+  const created = await h.publisher.change("POST", "sites", {
+    body: form([["slug", "secret-site"], ["name", "内部周报"], ["password", "pass-1234"], ["mode", "folder"],
+      ["files", ['<script src="./app.js"></script>', "index.html"]], ["files", ["console.log(1)", "app.js"]]]),
+  });
+  assert.equal(created.status, 201);
+  const site = (await json(created)).site;
+  assert.equal(site.protected, true);
+  assert.equal(site.password, "pass-1234");
+  assert.equal((await json(await h.admin.get("/link/_api/sites"))).sites[0].password, "pass-1234");
+
+  const visitor = h.client();
+  const locked = await visitor.get("/link/secret-site/");
+  assert.equal(locked.status, 401);
+  const lockHtml = await locked.text();
+  assert.match(lockHtml, /site-lock\.js/);
+  assert.doesNotMatch(lockHtml, /console\.log/);
+  assert.match(locked.headers.get("content-security-policy")!, /^default-src 'none'/);
+  assert.equal((await visitor.get("/link/secret-site/app.js", { headers: { "Sec-Fetch-Dest": "script" } })).status, 401);
+  const info = await json(await visitor.get("/link/_api/site-access/secret-site"));
+  assert.deepEqual([info.name, info.locked], ["内部周报", true]);
+  assert.equal(JSON.stringify(info).includes("pass-1234"), false);
+  const unlock = (password: string, client = visitor) => client.change("POST", "site-access/secret-site", {
+    json: { password }, headers: { "X-Real-IP": "203.0.113.7" },
+  });
+  assert.equal((await unlock("wrong-pass")).status, 403);
+  assert.equal((await unlock("pass-1234")).status, 200);
+  const page = await visitor.get("/link/secret-site/");
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /app\.js/);
+
+  // 沙箱中的子资源请求不带会话，只凭绑定站点的资源凭证。
+  const grant = visitor.getCookie(ASSET_COOKIE, "/link/secret-site/")!;
+  assert.ok(grant);
+  const sandbox = h.client();
+  sandbox.setCookie(ASSET_COOKIE, grant.value, "/link/");
+  const headers = { "Sec-Fetch-Dest": "script" };
+  assert.equal(await (await sandbox.get("/link/secret-site/app.js", { headers })).text(), "console.log(1)");
+  assert.equal((await sandbox.get("/link/secret-site/", { headers })).status, 401);
+  assert.equal((await sandbox.get("/link/_api/sites", { headers })).status, 401);
+
+  // 所有者和管理员免密，其他用户需要密码。
+  assert.equal((await h.publisher.get("/link/secret-site/")).status, 200);
+  assert.equal((await h.admin.get("/link/secret-site/")).status, 200);
+  assert.equal((await h.other.get("/link/secret-site/")).status, 401);
+
+  // 修改密码后，已解锁的访客和旧资源凭证都失效。
+  assert.equal((await h.other.change("PATCH", `sites/${site.id}`, { json: { password: "hack-1234" } })).status, 404);
+  const changed = await h.publisher.change("PATCH", `sites/${site.id}`, { json: { password: "pass-5678" } });
+  assert.equal((await json(changed)).site.password, "pass-5678");
+  assert.equal((await visitor.get("/link/secret-site/")).status, 401);
+  assert.equal((await sandbox.get("/link/secret-site/app.js", { headers })).status, 401);
+  // 更新内容不影响密码。
+  const republished = await h.publisher.change("POST", `sites/${site.id}/publish`, {
+    body: form([["mode", "html"], ["files", ["<p>v2</p>", "index.html"]]]),
+  });
+  assert.equal((await json(republished)).site.password, "pass-5678");
+  // 取消密码后公开。
+  const cleared = await h.publisher.change("PATCH", `sites/${site.id}`, { json: { password: null } });
+  assert.equal((await json(cleared)).site.protected, false);
+  assert.equal(await (await h.client().get("/link/secret-site/")).text(), "<p>v2</p>");
+  assert.equal((await h.publisher.change("PATCH", `sites/${site.id}`, { json: { password: "abc" } })).status, 422);
+});
+
+test("site unlock attempts are rate limited per client", async () => {
+  await h.publisher.change("POST", "sites", {
+    body: form([["slug", "limit-site"], ["name", "L"], ["password", "right-pass"], ["mode", "html"], ["files", ["x", "a.html"]]]),
+  });
+  const visitor = h.client();
+  const attempt = (password: string) => visitor.change("POST", "site-access/limit-site", {
+    json: { password }, headers: { "X-Real-IP": "198.51.100.4" },
+  });
+  for (let index = 0; index < 10; index += 1) assert.equal((await attempt("bad-" + index)).status, 403);
+  assert.equal((await attempt("right-pass")).status, 429);
+});
+
+test("logout and revocation remove owner bypass on protected sites", async () => {
+  await h.publisher.change("POST", "sites", {
+    body: form([["slug", "demo-site"], ["name", "Demo"], ["password", "pass-1234"], ["mode", "html"], ["files", ["<h1>x</h1>", "a.html"]]]),
+  });
+  assert.equal((await h.publisher.get("/link/demo-site/")).status, 200);
   const cookie = h.publisher.getCookie(SESSION_COOKIE, "/link/")!;
   assert.equal((await h.publisher.change("DELETE", "session")).status, 200);
   h.publisher.setCookie(SESSION_COOKIE, cookie.value, "/link/");
@@ -171,7 +240,7 @@ test("revocation and CSRF", async () => {
   assert.equal((await h.admin.change("PATCH", `users/${h.publisherId}`, { json: { can_publish: false } })).status, 200);
   assert.equal((await upload(h.publisher)).status, 403);
   assert.equal((await h.admin.change("PATCH", `users/${h.publisherId}`, { json: { state: "disabled" } })).status, 200);
-  assert.equal((await h.publisher.get("/link/demo-site/")).status, 401);
+  assert.equal((await h.publisher.get("/link/_api/sites")).status, 401);
   assert.equal((await json(await h.publisher.get("/link/_api/session"))).user, null);
 });
 

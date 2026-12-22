@@ -15,7 +15,7 @@
 
 网关只需加两条匹配（/link 和 /link/），见 location.conf。OAuth 回调所在的 HostPages 路径不记访问日志。网盘的密码限流依赖 nginx 设置的 X-Real-IP。
 
-应用启动后，脚本会逐项检查：/link/_health；/link/；/link 应 308；未登录访问站点首页和 index.html 应 401；`/link/_api/share/AAAAAAAAAAAA` 应 404；以及 MES 桌面端、移动端和 API 的健康路由。
+应用启动后，脚本会逐项检查：/link/_health；/link/；/link 应 308；不存在的站点首页和 index.html 应 404；`/link/_api/share/AAAAAAAAAAAA` 应 404；以及 MES 桌面端、移动端和 API 的健康路由。
 
 ## 查看状态
 
@@ -31,7 +31,7 @@
 回滚会切换到上一个 TypeScript 版本，并恢复当时的 systemd 单元文件和网关片段。以下两种情况脚本会拒绝回滚：
 
 - 目标是已删除的 Python 版本；
-- 目标早于 20261221T084243Z-HmvLJLo5（站点尚未关闭匿名访问的版本）。
+- 目标早于 20261221T084243Z-HmvLJLo5。
 
 首个 TypeScript 版本 20261222T010733Z-TNYFg2sn 没有可回滚的前一版本。紧急情况下应修复后重新部署，或按下文从数据备份恢复。
 

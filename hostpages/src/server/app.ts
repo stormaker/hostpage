@@ -15,7 +15,8 @@ import { registerUsers } from "./users.ts";
 
 const STATIC_ASSETS: Record<string, string> = {
   "app.js": "text/javascript; charset=utf-8", "oauth.js": "text/javascript; charset=utf-8",
-  "share.js": "text/javascript; charset=utf-8", "app.css": "text/css; charset=utf-8",
+  "share.js": "text/javascript; charset=utf-8", "site-lock.js": "text/javascript; charset=utf-8",
+  "app.css": "text/css; charset=utf-8",
 };
 
 export interface AppOptions {
