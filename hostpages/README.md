@@ -1,6 +1,6 @@
 # HostPages
 
-HostPages 独立运行在壹禾MES 服务器上，提供静态网页托管和网盘两项功能。管理入口为 https://mes.yhrepeat.com/link/。系统用 TypeScript 编写，运行于 Node.js 24，基于 Hono 和内置的 node:sqlite。数据库与文件存放在 /var/lib/hostpages，归 hostpages 服务账号所有。
+HostPages 提供静态网页托管和网盘两项功能，挂载在已有站点的 /link/ 路径下（管理入口为 https://<域名>/link/）。系统用 TypeScript 编写，运行于 Node.js 24，基于 Hono 和内置的 node:sqlite。数据库与文件存放在 /var/lib/hostpages，归 hostpages 服务账号所有。
 
 ## 登录与授权
 
@@ -78,7 +78,7 @@ OAuth2 适配器使用一个固定注册的 HostPages 客户端。授权码和�
 
 - 被拦截时整次上传不生效，提示具体文件和原因；同时写入审计日志（action 为 `scan_blocked:<site|drive>:<原因>`）和服务日志。
 - 内置规则识别高风险类型，不识别具体病毒特征。需要病毒特征库时可在服务器上安装 ClamAV（clamav-daemon），然后在 /etc/hostpages/hostpages.env 中设置 `HOSTPAGES_CLAMD_SOCKET=/run/clamav/clamd.ctl`（或 `HOSTPAGES_CLAMD_HOST` 和 `HOSTPAGES_CLAMD_PORT`），重启服务即可。每个文件会再经 clamd 扫描；clamd 不可用时上传返回 503（失败即关闭）。ClamAV 常驻内存约 1～1.5 GB，目前未安装。
-- 扫描现有数据（只读，只输出报告，有发现时退出码为 1）：`ssh yihe-mes node /opt/hostpages/current/scan.mjs /var/lib/hostpages`
+- 扫描现有数据（只读，只输出报告，有发现时退出码为 1）：`ssh <服务器> node /opt/hostpages/current/scan.mjs /var/lib/hostpages`
 
 ## 中英双语
 

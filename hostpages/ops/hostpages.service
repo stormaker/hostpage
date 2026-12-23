@@ -9,7 +9,7 @@ Group=hostpages
 WorkingDirectory=/opt/hostpages/current
 Environment=NODE_ENV=production
 Environment=HOSTPAGES_DATA=/var/lib/hostpages
-Environment=HOSTPAGES_ORIGIN=https://mes.yhrepeat.com
+Environment=HOSTPAGES_ORIGIN=https://@HOSTPAGES_DOMAIN@
 Environment=HOSTPAGES_BIND=127.0.0.1
 Environment=PORT=18746
 EnvironmentFile=-/etc/hostpages/hostpages.env

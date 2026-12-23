@@ -6,7 +6,7 @@ import type { Hono } from "hono";
 import { createApp } from "../src/server/app.ts";
 import type { AppEnv, MesAccount, MesIdentity, Services } from "../src/server/context.ts";
 
-export const ORIGIN = "https://mes.yhrepeat.com";
+export const ORIGIN = "https://hostpages.example.com";
 const STATIC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "static");
 
 interface Cookie {

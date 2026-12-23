@@ -1,8 +1,8 @@
 # HostPages 部署手册
 
-部署目标为已有 SSH 配置的 yihe-mes（Ubuntu，/usr/bin/node 版本 ≥ 24）。在项目目录执行：
+部署目标为已有 SSH 配置的服务器（Ubuntu，/usr/bin/node 版本 ≥ 24）。先把 ops/deploy.env.example 复制为 ops/deploy.env（不会提交），填写 SSH 目标和对外域名，再在项目目录执行：
 
-    ./ops/deploy.sh deploy yihe-mes
+    ./ops/deploy.sh deploy
 
 脚本流程：
 
@@ -19,14 +19,14 @@
 
 ## 查看状态
 
-    ssh yihe-mes systemctl status hostpages.service
-    ssh yihe-mes journalctl -u hostpages.service --since -10min --no-pager
-    curl -fsS https://mes.yhrepeat.com/link/_health
-    curl -fsS https://mes.yhrepeat.com/api/v1/health
+    ssh <服务器> systemctl status hostpages.service
+    ssh <服务器> journalctl -u hostpages.service --since -10min --no-pager
+    curl -fsS https://<域名>/link/_health
+    curl -fsS https://<域名>/api/v1/health
 
 ## 回滚
 
-    ./ops/deploy.sh rollback yihe-mes
+    ./ops/deploy.sh rollback
 
 回滚会切换到上一个 TypeScript 版本，并恢复当时的 systemd 单元文件和网关片段。目标是已删除的 Python 版本时，脚本会拒绝回滚。
 

@@ -9,3 +9,4 @@ __pycache__/
 session.key
 .env
 .claude/settings.local.json
+hostpages/ops/deploy.env

@@ -86,7 +86,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
   const data = path.resolve(overrides.data ?? process.env.HOSTPAGES_DATA ?? ".data");
   fs.mkdirSync(data, { recursive: true, mode: 0o700 });
   for (const folder of ["releases", "drive"]) fs.mkdirSync(path.join(data, folder), { recursive: true, mode: 0o700 });
-  const origin = (overrides.origin ?? process.env.HOSTPAGES_ORIGIN ?? "https://mes.yhrepeat.com").replace(/\/+$/, "");
+  const origin = (overrides.origin ?? process.env.HOSTPAGES_ORIGIN ?? "http://localhost:18746").replace(/\/+$/, "");
   return {
     data,
     origin,

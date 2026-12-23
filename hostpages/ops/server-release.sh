@@ -3,13 +3,15 @@ set -Eeuo pipefail
 
 action=$1
 stage=$2
+domain=$3
+[[ "$domain" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$ ]]
 root=/opt/hostpages
 state=/var/lib/hostpages
 service=hostpages.service
 unit=/etc/systemd/system/$service
-vhost=/etc/nginx/sites-available/mes.yhrepeat.com
+vhost=/etc/nginx/sites-available/$domain
 snippet=/etc/nginx/snippets/hostpages-location.conf
-origin=https://mes.yhrepeat.com
+origin=https://$domain
 local_url=http://127.0.0.1:18746
 [[ $(id -u) -eq 0 && "$stage" =~ ^/tmp/hostpages-deploy\.[a-zA-Z0-9]+$ ]]
 exec 9>/run/lock/hostpages-release.lock
@@ -22,7 +24,7 @@ switch_release() {
 
 origin_get() {
     local route=$1 expected=${2:-200} code
-    code=$(curl -sS --max-time 8 --resolve mes.yhrepeat.com:443:127.0.0.1 \
+    code=$(curl -sS --max-time 8 --resolve $domain:443:127.0.0.1 \
         --output /dev/null --write-out '%{http_code}' "$origin$route")
     if [[ "$code" != "$expected" ]]; then
         printf 'Unexpected HTTP status at %s: %s (expected %s)\n' "$route" "$code" "$expected" >&2
@@ -51,18 +53,19 @@ probe_hostpages() {
 }
 
 edit_gateway() {
-    node - "$vhost" "$snippet" "$1" <<'JS'
+    node - "$vhost" "$snippet" "$1" "$domain" <<'JS'
 const fs = require("node:fs");
 const path = require("node:path");
-const [file, snippet, action] = process.argv.slice(2);
+const [file, snippet, action, domain] = process.argv.slice(2);
+const host = domain.replace(/\./g, "\\.");
 const fail = (message) => { console.error(message); process.exit(1); };
 const marker = `    include ${snippet};\n`;
 const old = fs.readFileSync(file, "utf8");
 if (old.split(marker).length - 1 > 1) fail("Ambiguous HostPages include in MES nginx config");
 let next;
 if (action === "add" && !old.includes(marker)) {
-  const anchors = [...old.matchAll(
-    /^server\s*\{\n[ \t]+listen[ \t]+443\b[^\n]*\n(?:[^\n{}]*\n)*?[ \t]+server_name[ \t]+mes\.yhrepeat\.com;[ \t]*\n/gm)];
+  const anchors = [...old.matchAll(new RegExp(
+    String.raw`^server\s*\{\n[ \t]+listen[ \t]+443\b[^\n]*\n(?:[^\n{}]*\n)*?[ \t]+server_name[ \t]+${host};[ \t]*\n`, "gm"))];
   if (anchors.length !== 1) fail("Could not uniquely identify the MES TLS server block");
   if (/^\s*location\s+(?:=\s+|\^~\s+)?\/link(?:[/\s{])/m.test(old)) fail("An existing /link location requires review");
   const end = anchors[0].index + anchors[0][0].length;
@@ -189,7 +192,8 @@ case "$action" in
         snapshot "$backup"
         printf '%s\n' "$previous" > "$backup/previous"
         trap 'code=$?; trap - ERR; restore_release "$previous" "$backup"; exit "$code"' ERR
-        install -m 0644 "$stage/ops/hostpages.service" "$unit"
+        sed "s/@HOSTPAGES_DOMAIN@/$domain/g" "$stage/ops/hostpages.service" > "$stage/ops/hostpages.service.rendered"
+        install -m 0644 "$stage/ops/hostpages.service.rendered" "$unit"
         switch_release "$release"
         systemctl daemon-reload
         systemctl restart "$service"

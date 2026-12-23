@@ -40,7 +40,7 @@ test("password-protected file share: lock, unlock, download and range", async ()
   assert.equal(item.protected, true);
   assert.equal(item.password, "abcd1234");
   assert.equal(item.shared, true);
-  assert.match(item.url, /^https:\/\/mes\.yhrepeat\.com\/link\/_share\/[A-Za-z0-9_-]{12}$/);
+  assert.match(item.url, /^https:\/\/hostpages\.example\.com\/link\/_share\/[A-Za-z0-9_-]{12}$/);
   const token = tokenOf(item);
 
   const page = await h.client().get(`/link/_share/${token}`);

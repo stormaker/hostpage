@@ -19,7 +19,7 @@ test("publish, share, permissions and suspend", async () => {
   const first = await upload(h.publisher);
   assert.equal(first.status, 201);
   const site = (await json(first)).site;
-  assert.equal(site.url, "https://mes.yhrepeat.com/link/demo-site/");
+  assert.equal(site.url, "https://hostpages.example.com/link/demo-site/");
   const page = await h.admin.get("/link/demo-site/");
   assert.equal(page.status, 200);
   assert.match(await page.text(), /hello/);
@@ -47,7 +47,7 @@ test("short link generation, access and case", async () => {
   const result = await upload(h.publisher, "sites", slug);
   assert.equal(result.status, 201);
   const site = (await json(result)).site;
-  assert.equal(site.url, "https://mes.yhrepeat.com/link/Aa1_~z-9/");
+  assert.equal(site.url, "https://hostpages.example.com/link/Aa1_~z-9/");
   assert.equal((await h.publisher.get("/link/" + slug)).headers.get("location"), "/link/" + slug + "/");
   assert.equal((await h.publisher.get("/link/" + slug + "/")).status, 200);
   assert.equal((await h.publisher.get("/link/" + slug.toLowerCase() + "/")).status, 404);
@@ -100,7 +100,7 @@ test("OAuth token endpoint requires PKCE and consumes the code", async () => {
   const endpoint = "/link/_api/oauth/token";
   const fields = (overrides: Record<string, string> = {}) => new URLSearchParams({
     grant_type: "authorization_code", code, code_verifier: verifier,
-    redirect_uri: "https://mes.yhrepeat.com/link/_api/oauth/callback", ...overrides,
+    redirect_uri: "https://hostpages.example.com/link/_api/oauth/callback", ...overrides,
   });
   assert.equal((await client.open(endpoint, { method: "POST", body: fields() })).status, 401);
   assert.equal((await client.open(endpoint, { method: "POST", body: fields({ code_verifier: "x".repeat(48) }),

@@ -4,15 +4,23 @@ set -euo pipefail
 ops_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 app_dir=$(dirname "$ops_dir")
 action=${1:-deploy}
-target=${2:-yihe-mes}
+# 部署目标与域名不写进仓库：放在 ops/deploy.env（已忽略，可参考 deploy.env.example）或环境变量中。
+# shellcheck source=/dev/null
+[[ ! -f "$ops_dir/deploy.env" ]] || source "$ops_dir/deploy.env"
+target=${2:-${HOSTPAGES_DEPLOY_TARGET:-}}
+domain=${HOSTPAGES_DOMAIN:-}
 if [[ ! "$target" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.@-]*$ ]]; then
-    echo "Invalid SSH target" >&2
+    echo "Missing or invalid SSH target: pass it as the second argument or set HOSTPAGES_DEPLOY_TARGET" >&2
+    exit 2
+fi
+if [[ ! "$domain" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$ ]]; then
+    echo "Missing or invalid HOSTPAGES_DOMAIN (the public host name, e.g. hostpages.example.com)" >&2
     exit 2
 fi
 
 case "$action" in
     deploy|rollback) ;;
-    *) echo "Usage: $0 deploy|rollback [ssh-target]" >&2; exit 2 ;;
+    *) echo "Usage: HOSTPAGES_DOMAIN=host $0 deploy|rollback [ssh-target]" >&2; exit 2 ;;
 esac
 
 if [[ "$action" == deploy ]]; then
@@ -43,4 +51,4 @@ else
     script=server-release.sh
 fi
 
-ssh "${ssh_options[@]}" "$target" "bash $stage/$script $action $stage"
+ssh "${ssh_options[@]}" "$target" "bash $stage/$script $action $stage $domain"
